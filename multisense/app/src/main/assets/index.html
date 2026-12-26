@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font-family:sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:active{opacity:.6}
+#root{position:absolute;left:0;top:0;width:1024px;height:600px;background:#0b0a12;transform-origin:0 0}
+header{height:48px;background:var(--a);display:flex;align-items:center;justify-content:space-between;padding:0 20px;font-size:22px;font-weight:600}
+header>span{width:180px}
+#logo{width:150px;height:40px;object-fit:contain;object-position:left}
+.row{display:flex}.col{display:flex;flex-direction:column}
+#body{display:flex;height:552px}
+nav{width:92px;display:flex;flex-direction:column;justify-content:space-around;background:#08070e}
+nav button{height:88px;border-bottom:4px solid transparent;color:#b7b4c6}
+nav button.on{color:#fff;border-color:var(--a)}
+svg.i{width:40px;height:40px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+section{display:none;width:932px;height:552px}
+section.on{display:flex}
+#apps.on,#settings.on{flex-direction:column}
+.card{border-radius:12px;background:#181528;padding:18px}
+.btn{height:56px;border-radius:10px;background:#34314a;font-size:18px}
+.acc{background:var(--a)}
+.line{border:2px solid #3a3750;border-radius:8px}
+.line.on{border-color:var(--a)}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track{height:12px;border-radius:6px;background:#37334f;overflow:hidden}
+.track div{height:12px;width:0;background:var(--a)}
+.ls{stroke:var(--led)}.lf{fill:var(--led)}.af{fill:var(--a)}
+.cycle{animation:hue 9s linear infinite}
+@keyframes hue{to{filter:hue-rotate(360deg)}}
+</style>
+</head>
+<body>
+<div id="root">
+<header><span><img id="logo" alt="" style="display:none"></span><span style="width:150px;height:6px;border-radius:3px;background:#fff"></span><span style="text-align:right"><span id="weather"></span>&nbsp;&nbsp;<span id="clock"></span></span></header>
+<div id="body">
+<nav id="nav"></nav>
+
+<section id="home" style="padding:8px">
+  <div id="map" style="width:612px;height:536px;border-radius:10px;overflow:hidden;position:relative;background:#121a33">
+    <svg width="612" height="536" viewBox="0 0 612 536"><path d="M0 90L612 40M0 170L612 120M0 260L612 215M0 350L612 300M0 440L612 395M60 0L120 536M170 0L230 536M280 0L340 536M400 0L460 536M520 0L580 536" stroke="#2b3a66" stroke-width="3" fill="none"/><path d="M0 440L612 120" stroke="#56689c" stroke-width="12"/></svg>
+    <div style="position:absolute;left:16px;right:16px;top:16px" class="row">
+      <button class="btn acc" style="flex:1;margin-right:8px" onclick="mapsWindow()">Maps na janela (teste)</button>
+      <button class="btn" style="flex:1" onclick="Car.launch('com.google.android.apps.maps')">Maps em tela cheia</button>
+    </div>
+    <div style="position:absolute;right:16px;bottom:16px;width:110px;height:110px;border-radius:55px;background:#14131f;border:4px solid var(--a);text-align:center;padding-top:16px"><b class="vspeed" style="font-size:44px">--</b><div style="font-size:13px">km/h</div></div>
+  </div>
+  <div class="col" style="width:296px;margin-left:8px">
+    <div class="card col" style="height:264px;justify-content:space-between;margin-bottom:8px">
+      <span>Música</span>
+      <button onclick="go('music')" style="text-align:left"><div class="mtitle ell" style="font-size:24px;width:260px">Nada tocando</div><div class="martist ell" style="color:#d5d3e0;width:260px"></div></button>
+      <div class="row" style="justify-content:space-between">
+        <button class="btn" style="width:80px;height:72px" onclick="Car.media('prev')">|◀</button>
+        <button class="btn acc play" style="width:80px;height:72px" onclick="Car.media('toggle')">▶</button>
+        <button class="btn" style="width:80px;height:72px" onclick="Car.media('next')">▶|</button>
+      </div>
+    </div>
+    <div class="card col" style="height:264px;justify-content:space-between">
+      <button class="btn" onclick="Car.action('assistant')">Google Assistente</button>
+      <button class="btn" onclick="Car.action('phone')">Telefone</button>
+      <button class="btn" onclick="Car.action('sms')">Mensagens</button>
+    </div>
+  </div>
+</section>
+
+<section id="music" style="padding:32px">
+  <div style="width:420px;height:420px;margin:28px 32px 0 0;border-radius:16px;overflow:hidden;background:#242233;position:relative">
+    <div style="position:absolute;left:0;right:0;top:170px;text-align:center;font-size:64px">♫</div>
+    <img id="art" alt="" style="position:relative;width:420px;height:420px;display:none">
+  </div>
+  <div class="col" style="width:416px;justify-content:center">
+    <div class="mtitle ell" style="font-size:36px;font-weight:700">Nada tocando</div>
+    <div class="martist ell" style="font-size:24px;color:#d5d3e0;margin:8px 0 28px"></div>
+    <div class="track"><div id="prog"></div></div>
+    <div class="row" style="justify-content:space-between;margin:8px 0 24px"><span id="pos">0:00</span><span id="dur">0:00</span></div>
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:28px">
+      <button class="btn" style="width:110px;height:100px;font-size:30px" onclick="Car.media('prev')">|◀</button>
+      <button class="btn acc play" style="width:130px;height:116px;font-size:38px" onclick="Car.media('toggle')">▶</button>
+      <button class="btn" style="width:110px;height:100px;font-size:30px" onclick="Car.media('next')">▶|</button>
+    </div>
+    <div class="row"><button class="btn" style="flex:1;margin-right:12px" onclick="Car.launch('com.spotify.music')">Abrir Spotify</button><button class="btn" style="flex:1" onclick="Car.action('notifications')">Permitir leitura</button></div>
+  </div>
+</section>
+
+<section id="apps" style="padding:20px 24px">
+  <h1 style="margin:0 0 12px;font-size:28px">Aplicativos</h1>
+  <div id="grid" style="display:flex;flex-wrap:wrap;align-content:flex-start;overflow-y:auto;height:460px"></div>
+</section>
+
+<section id="car" style="padding:12px">
+  <div class="card col" style="width:440px;height:528px;justify-content:space-between">
+    <div><div style="font-size:18px;font-weight:700">MULTI-SENSE</div><div id="modeName" style="font-size:40px;font-weight:800">COMFORT</div></div>
+    <div id="modes" class="row"></div>
+    <svg width="380" height="120" viewBox="0 0 380 160" style="align-self:center"><ellipse class="af" cx="190" cy="138" rx="175" ry="12" opacity=".35"/><path d="M20 112Q24 82 82 76L138 34Q150 26 170 26L270 30Q298 33 322 68L352 78Q364 86 362 118L340 122H40Z" fill="#8b8fa3"/><path d="M108 74L148 40H205V74ZM217 40L268 43L298 74H217Z" fill="#1a1c2b"/><g fill="#0b0a12" stroke="#c9ccd8" stroke-width="7"><circle cx="90" cy="120" r="24"/><circle cx="292" cy="120" r="24"/></g></svg>
+    <div style="text-align:center"><b class="vspeed" style="font-size:56px">--</b> km/h</div>
+    <div><div class="row" style="justify-content:space-between;margin-bottom:6px"><span>Combustível</span><b id="fuel">--</b></div><div class="track"><div id="fuelBar"></div></div></div>
+    <div class="row">
+      <div class="line" style="flex:1;margin-right:12px;padding:8px 12px">Motor <b id="temp" style="font-size:24px">--</b></div>
+      <div class="line ell" style="flex:1;padding:8px 12px;font-size:13px">OBD<br><span id="obd"></span></div>
+    </div>
+  </div>
+  <div id="short" style="width:456px;margin-left:12px;display:flex;flex-wrap:wrap;justify-content:space-between;align-content:space-between;height:528px"></div>
+</section>
+
+<section id="light" style="padding:16px">
+  <div class="col" style="width:292px;margin-right:16px;align-items:stretch;justify-content:space-between">
+    <div style="font-size:24px;font-weight:700">Iluminação ambiente</div>
+    <div class="row"><button id="cyc" class="line" style="flex:1;height:48px;margin-right:8px" onclick="set('cycle',true)">Alterando</button><button id="fix" class="line" style="flex:1;height:48px" onclick="set('cycle',false)">Pessoal</button></div>
+    <canvas id="wheel" width="200" height="200" style="align-self:center"></canvas>
+    <div id="zones" class="row"></div>
+    <div><div style="font-size:14px;margin-bottom:6px">Cor da tela (ou escolha qualquer uma no +)</div><div id="sw" class="row" style="justify-content:space-between"></div></div>
+  </div>
+  <div style="width:592px;height:520px;border-radius:12px;overflow:hidden"><svg width="592" height="520" viewBox="0 0 600 500" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Interior do Sandero RS com as luzes ambiente">
+            <defs>
+              <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f7384"></stop><stop offset="1" stop-color="#2c2e3c"></stop></linearGradient>
+              <linearGradient id="dash" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3b46"></stop><stop offset="1" stop-color="#121218"></stop></linearGradient>
+              <linearGradient id="gloss" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#32333f"></stop><stop offset=".5" stop-color="#0b0b10"></stop><stop offset="1" stop-color="#1d1e27"></stop></linearGradient>
+            </defs>
+            <rect width="600" height="500" fill="#0c0c11"></rect>
+            <path d="M40 75H560L590 245H10Z" fill="url(#glass)"></path>
+            <path d="M0 0H600V75H0Z" fill="#17171e"></path>
+            <path d="M42 30H190L182 68H52ZM410 30H558L548 68H418Z" fill="#23232c"></path>
+            <rect x="248" y="26" width="104" height="22" rx="11" fill="#454653"></rect>
+            <rect x="240" y="92" width="120" height="40" rx="12" fill="#0d0d12" stroke="#3c3d49" stroke-width="3"></rect>
+            <path d="M40 75L0 60V300L45 245ZM560 75L600 60V300L555 245Z" fill="#22222b"></path>
+            <path d="M0 232Q90 190 190 196Q260 200 285 225H600V360Q430 345 300 365H0Z" fill="url(#dash)"></path>
+            <ellipse cx="150" cy="262" rx="120" ry="52" fill="#08080c"></ellipse>
+            <g fill="#101015" stroke-width="4"><circle cx="92" cy="264" r="30" stroke="#4b4c58"></circle><circle cx="152" cy="254" r="38" stroke="#d32633"></circle><circle cx="208" cy="264" r="28" stroke="#3563d6"></circle></g>
+            <path d="M152 254L132 272M92 264L76 276" stroke="#ff5560" stroke-width="3"></path>
+            <rect x="292" y="222" width="152" height="160" rx="12" fill="url(#gloss)" stroke="#4a4b58" stroke-width="2"></rect>
+            <g fill="#050508" stroke="#676979" stroke-width="3"><rect x="301" y="230" width="56" height="32" rx="7"></rect><rect x="379" y="230" width="56" height="32" rx="7"></rect></g>
+            <path d="M308 240H350M308 250H350M386 240H428M386 250H428" stroke="#35363f" stroke-width="3"></path>
+            <path d="M368 238L375 252H361Z" fill="#d32633"></path>
+            <rect x="304" y="272" width="128" height="80" rx="4" class="af" stroke="#05050a" stroke-width="5"></rect>
+            <path d="M312 328Q318 310 338 309L350 298H372L388 312L396 316V330H312Z" fill="#e8e9f0"></path>
+            <rect x="402" y="290" width="22" height="34" rx="4" fill="#0b0a12" opacity=".7"></rect>
+            <path d="M292 385H444L462 500H274Z" fill="#111117"></path>
+            <g fill="#0a0a0f" stroke="#8b8d9b" stroke-width="4"><circle cx="322" cy="404" r="16"></circle><circle cx="414" cy="404" r="16"></circle></g>
+            <rect x="345" y="394" width="46" height="20" rx="6" fill="#262732"></rect>
+            <path d="M362 490L360 448H376L378 490Z" fill="#282933"></path>
+            <circle cx="368" cy="440" r="19" fill="#17171d" stroke="#777988" stroke-width="3"></circle>
+            <circle cx="540" cy="262" r="27" fill="#0c0c11" stroke="#d32633" stroke-width="5"></circle>
+            <path d="M525 254L555 270" stroke="#d32633" stroke-width="3"></path>
+            <path d="M0 300L52 290L70 420L0 470ZM600 290L548 285L522 430L600 475Z" fill="#1c1c24"></path>
+            <path d="M42 318Q56 350 50 390M558 312Q542 345 548 388" stroke="#050508" stroke-width="13" fill="none" stroke-linecap="round"></path>
+            <path d="M75 400H260L255 500H60ZM465 390H545L560 500H470Z" fill="#08080c"></path>
+            <g fill="#a9adbd"><rect x="120" y="432" width="24" height="34" rx="4"></rect><rect x="168" y="428" width="30" height="40" rx="4"></rect><rect x="222" y="424" width="20" height="56" rx="4"></rect></g>
+            <circle cx="150" cy="300" r="103" fill="none" stroke="#08080b" stroke-width="28"></circle>
+            <circle cx="150" cy="300" r="103" fill="none" stroke="#2c2d37" stroke-width="18"></circle>
+            <path d="M54 292Q100 268 150 268Q200 268 246 292L190 340L170 402H130L110 340Z" fill="#1b1c24"></path>
+            <path d="M118 282H182L170 335H130Z" fill="#262732"></path>
+            <path d="M135 372H165L161 392H139Z" fill="#d32633"></path>
+            <g id="leds">
+              <g id="z_painel" fill="none" class="ls" stroke-linecap="round">
+                <path d="M448 340Q500 318 572 296" stroke-width="22" opacity=".22"></path>
+                <path d="M448 340Q500 318 572 296" stroke-width="5"></path>
+                <path d="M2 298Q25 282 52 280" stroke-width="5"></path>
+              </g>
+              <g id="z_pes" class="lf">
+                <ellipse cx="170" cy="440" rx="105" ry="55" opacity=".3"></ellipse>
+                <ellipse cx="510" cy="440" rx="55" ry="58" opacity=".3"></ellipse>
+                <path d="M300 488H436" class="ls" stroke-width="6" stroke-linecap="round"></path>
+              </g>
+            </g>
+            <g id="z_portas" fill="none" stroke="#ffffff" stroke-linecap="round">
+              <path d="M32 322Q45 352 40 386M568 316Q554 346 559 383" stroke-width="14" opacity=".22"></path>
+              <path d="M32 322Q45 352 40 386M568 316Q554 346 559 383" stroke-width="3"></path>
+            </g>
+            <path d="M0 455Q60 420 120 500H0ZM600 450Q530 425 480 500H600Z" fill="#16161d"></path>
+            <path d="M22 456L80 500M578 452L518 500" stroke="#d32633" stroke-width="7"></path>
+          </svg></div>
+</section>
+
+<section id="settings" style="padding:32px 80px;justify-content:space-between">
+  <h1 style="margin:0">Ajustes</h1>
+  <button class="btn" onclick="Car.action('notifications')">Permitir ler a música (acesso a notificações)</button>
+  <button class="btn" onclick="Car.action('logo')">Escolher logo da barra superior</button>
+  <button class="btn" onclick="setLogo('')">Remover logo</button>
+  <button class="btn" onclick="go('light')">Cores e iluminação</button>
+  <button class="btn" onclick="Car.action('home')">Definir launcher padrão</button>
+  <button class="btn" onclick="Car.action('settings')">Ajustes do Android</button>
+</section>
+</div>
+</div>
+<input id="any" type="color" style="position:absolute;left:-200px">
+<script>
+function $(id){return document.getElementById(id)}
+function load(k,d){try{var v=localStorage.getItem(k);return v===null?d:JSON.parse(v)}catch(e){return d}}
+function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+var st={accent:load('accent','#8a1fc4'),led:load('led','#2456ff'),mode:load('mode','comfort'),cycle:load('cycle',false),painel:load('painel',true),portas:load('portas',true),pes:load('pes',true)};
+var MODES=[['comfort','Comfort',null],['eco','Eco','#0d7a3d'],['sport','Sport','#c0182b'],['plus','Sport+','#b84300']];
+var ICONS={home:'M3 11L12 3l9 8M5 10v10h14V10M10 20v-6h4v6',music:'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0M20 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0',phone:'M5 3h4l2 5-3 2a12 12 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2',apps:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',car:'M4 16v-4l2-6h12l2 6v4zM4 12h16M7 16v3M17 16v3'};
+function el(tag,cls,parent){var e=document.createElement(tag);if(cls)e.className=cls;parent.appendChild(e);return e}
+['home','music','phone','apps','car'].forEach(function(n){var b=el('button','',$('nav'));b.id='n_'+n;b.innerHTML='<svg class="i" viewBox="0 0 24 24"><path d="'+ICONS[n]+'"/></svg>';b.onclick=function(){if(n==='phone')Car.action('phone');else go(n)}});
+var appsLoaded=false;
+function go(s){
+  var list=document.querySelectorAll('section,nav button');
+  for(var i=0;i<list.length;i++)list[i].classList.remove('on');
+  $(s).classList.add('on');
+  if($('n_'+s))$('n_'+s).classList.add('on');
+  if(s==='apps'){$('grid').innerHTML='';JSON.parse(Car.apps()).forEach(function(a){var b=el('button','col',$('grid'));b.style.cssText='width:142px;height:150px;margin:0 6px 10px 0;align-items:center;justify-content:center';var im=el('img','',b);im.src=a.icon;im.width=80;var t=el('div','ell',b);t.style.cssText='width:130px;margin-top:10px;text-align:center';t.textContent=a.name;b.onclick=function(){Car.launch(a.pkg)}})}
+}
+function set(k,v){st[k]=v;save(k,v);paint()}
+function paint(){
+  var m=MODES.filter(function(x){return x[0]===st.mode})[0]||MODES[0];
+  var a=m[2]||st.accent, r=document.documentElement.style;
+  r.setProperty('--a',a);r.setProperty('--led',st.led);
+  $('modeName').textContent=m[1].toUpperCase();
+  MODES.forEach(function(x){var b=$('m_'+x[0]);b.style.background=x[0]===st.mode?(x[2]||st.accent):'transparent';b.style.borderColor=x[0]===st.mode?'#fff':(x[2]||st.accent)});
+  $('cyc').classList.toggle('on',st.cycle);$('fix').classList.toggle('on',!st.cycle);
+  $('leds').setAttribute('class',st.cycle?'cycle':'');
+  ['painel','portas','pes'].forEach(function(z){$('z_'+z).style.display=st[z]?'inline':'none';$('b_'+z).style.background=st[z]?a:'#23212f'});
+}
+MODES.forEach(function(x){var b=el('button','line',$('modes'));b.id='m_'+x[0];b.textContent=x[1];b.style.cssText='flex:1;height:48px;margin-right:8px;font-weight:700';b.onclick=function(){set('mode',x[0])}});
+[['painel','Painel'],['portas','Portas'],['pes','Pés']].forEach(function(z){var b=el('button','btn',$('zones'));b.id='b_'+z[0];b.textContent=z[1];b.style.cssText='flex:1;margin-right:8px';b.onclick=function(){set(z[0],!st[z[0]])}});
+function theme(c){st.mode='comfort';save('mode','comfort');set('accent',c)}
+['#8a1fc4','#c4178f','#1230c9','#c0182b','#0d7a52','#b85a08'].forEach(function(c){var b=el('button','',$('sw'));b.style.cssText='width:38px;height:44px;border-radius:19px;background:'+c;b.onclick=function(){theme(c)}});
+var plus=el('button','line',$('sw'));plus.textContent='+';plus.style.cssText='width:38px;height:44px';plus.onclick=function(){$('any').click()};
+$('any').onchange=function(){theme(this.value)};
+[['Iluminação','#b0208f',function(){go('light')}],['Spotify','#14803c',function(){Car.launch('com.spotify.music')}],['Maps','#1d5fb8',function(){Car.launch('com.google.android.apps.maps')}],['Waze','#1679a8',function(){Car.launch('com.waze')}],['Assistente','#4a4f8c',function(){Car.action('assistant')}],['Ajustes','#2a6f86',function(){go('settings')}]].forEach(function(s){var b=el('button','card',$('short'));b.textContent=s[0];b.style.cssText='width:222px;height:168px;font-size:22px;border-bottom:8px solid '+s[1];b.onclick=s[2]});
+(function(){var c=$('wheel').getContext('2d');for(var h=0;h<360;h++){c.beginPath();c.strokeStyle='hsl('+h+',90%,55%)';c.lineWidth=30;c.arc(100,100,85,(h-91)*Math.PI/180,(h-89)*Math.PI/180);c.stroke()}})();
+$('wheel').onclick=function(e){var r=this.getBoundingClientRect();var h=Math.round((Math.atan2(e.clientX-r.left-r.width/2,-(e.clientY-r.top-r.height/2))*180/Math.PI+360)%360);st.cycle=false;save('cycle',false);set('led','hsl('+h+',90%,55%)')};
+function setLogo(d){save('logo',d);$('logo').style.display=d?'block':'none';if(d)$('logo').src=d}
+function mapsWindow(){var r=$('map').getBoundingClientRect();Car.mapsWindow(r.left/innerWidth,r.top/innerHeight,r.right/innerWidth,r.bottom/innerHeight)}
+function fit(){var s=Math.min(innerWidth/1024,innerHeight/600);$('root').style.transform='translate('+(innerWidth-1024*s)/2+'px,'+(innerHeight-600*s)/2+'px) scale('+s+')'}
+function each(c,f){var l=document.getElementsByClassName(c);for(var i=0;i<l.length;i++)f(l[i])}
+function mmss(ms){var s=Math.floor((ms||0)/1000);return Math.floor(s/60)+':'+('0'+s%60).slice(-2)}
+var artKey=null,where=null;
+function tick(){
+  var d=new Date();$('clock').textContent=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+  var s=JSON.parse(Car.state());
+  each('vspeed',function(e){e.textContent=s.speed>=0?s.speed:'--'});
+  $('temp').textContent=s.temp>-999?s.temp+'°C':'--';
+  $('fuel').textContent=s.fuel>=0?s.fuel+'%':'--';
+  $('fuelBar').style.width=(s.fuel>=0?s.fuel:0)+'%';
+  $('obd').textContent=s.obd||'';
+  each('mtitle',function(e){e.textContent=s.title||'Nada tocando'});
+  each('martist',function(e){e.textContent=s.artist||''});
+  each('play',function(e){e.textContent=s.playing?'❚❚':'▶'});
+  $('prog').style.width=(s.dur>0?100*s.pos/s.dur:0)+'%';
+  $('pos').textContent=mmss(s.pos);$('dur').textContent=mmss(s.dur);
+  if(s.artKey!==artKey){artKey=s.artKey;setTimeout(function(){var a=Car.art();$('art').style.display=a?'block':'none';if(a)$('art').src=a},600)}
+  if(s.lat!==undefined){var first=!where;where=s;if(first)weather()}
+}
+function weather(){if(!where)return;var x=new XMLHttpRequest();x.open('GET','https://api.open-meteo.com/v1/forecast?latitude='+where.lat.toFixed(2)+'&longitude='+where.lon.toFixed(2)+'&current=temperature_2m');x.onload=function(){try{$('weather').textContent=Math.round(JSON.parse(x.responseText).current.temperature_2m)+'°C'}catch(e){}};x.send()}
+window.onresize=fit;fit();setLogo(load('logo',''));paint();go('home');tick();setInterval(tick,700);setInterval(weather,900000);
+</script>
+</body>
+</html>
