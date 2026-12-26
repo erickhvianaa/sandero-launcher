@@ -17,7 +17,11 @@ class Obd implements Runnable {
     private volatile boolean run = true;
     private final Context ctx;
 
-    Obd(Context c) {
+    final String mode, address;
+
+    Obd(Context c, String mode, String address) {
+        this.mode = mode;
+        this.address = address;
         ctx = c.getApplicationContext();
     }
 
@@ -34,11 +38,19 @@ class Obd implements Runnable {
                 status = "procurando adaptador";
                 InputStream in;
                 OutputStream out;
-                try {
-                    usb = UsbObd.open(ctx, 0);
+                boolean useBt = "bt".equals(mode);
+                if (!useBt) {
+                    try {
+                        usb = UsbObd.open(ctx, 0);
+                    } catch (Exception noUsb) {
+                        if ("usb".equals(mode)) throw noUsb;
+                        useBt = true;
+                    }
+                }
+                if (!useBt) {
                     in = usb.in;
                     out = usb.out;
-                } catch (Exception noUsb) {
+                } else {
                     sock = bluetooth();
                     in = sock.getInputStream();
                     out = sock.getOutputStream();
@@ -89,7 +101,9 @@ class Obd implements Runnable {
         if (a == null || !a.isEnabled()) throw new Exception("Bluetooth desligado");
         for (BluetoothDevice d : a.getBondedDevices()) {
             String n = String.valueOf(d.getName()).toUpperCase(Locale.US);
-            if (n.contains("OBD") || n.contains("ELM") || n.contains("V-LINK") || n.contains("VLINK")) {
+            boolean chosen = address.length() > 0 ? address.equals(d.getAddress())
+                    : n.contains("OBD") || n.contains("ELM") || n.contains("V-LINK") || n.contains("VLINK");
+            if (chosen) {
                 BluetoothSocket s = d.createRfcommSocketToServiceRecord(UUID.fromString("00001101-0000-1000-8000-00805F9B34FB"));
                 try {
                     s.connect();
