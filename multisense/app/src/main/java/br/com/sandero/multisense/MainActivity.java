@@ -6,7 +6,6 @@ import android.app.ActivityOptions;
 import android.content.BroadcastReceiver;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.content.res.AssetFileDescriptor;
 import android.media.MediaPlayer;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -38,6 +37,11 @@ import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebViewClient;
+import java.io.FileInputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -91,6 +95,13 @@ public class MainActivity extends Activity {
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            @SuppressWarnings("deprecation")
+            public WebResourceResponse shouldInterceptRequest(WebView v, String url) {
+                return url.startsWith("https://tile.openstreetmap.org/") ? tile(url) : null;
+            }
+        });
         web.addJavascriptInterface(new Bridge(), "Car");
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
@@ -100,11 +111,18 @@ public class MainActivity extends Activity {
             startGps();
         }
         SharedPreferences p = prefs();
-        startObd(p.getString("obd_mode", "auto"), p.getString("obd_addr", ""));
+        keepSounds();
+        // o que é pesado espera a animação de boas-vindas terminar
+        final String mode = p.getString("obd_mode", "auto"), addr = p.getString("obd_addr", "");
+        web.postDelayed(new Runnable() {
+            public void run() {
+                startObd(mode, addr);
+                loadApps();
+            }
+        }, 9000);
         IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
         f.addAction(Intent.ACTION_SCREEN_OFF);
         registerReceiver(screen, f);
-        loadApps();
     }
 
     private SharedPreferences prefs() {
@@ -144,7 +162,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        loadApps();
+        if (!appsJson.isEmpty()) loadApps();
     }
 
     @Override
@@ -163,7 +181,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        obd.stop();
+        if (obd != null) obd.stop();
         try {
             unregisterReceiver(screen);
         } catch (Exception ignored) {
@@ -208,7 +226,8 @@ public class MainActivity extends Activity {
                     byte[] buf = new byte[8192];
                     for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
                 }
-                playWelcome(0.8f);
+                playWelcome(0.8f, "own");
+                web.evaluateJavascript("set('som','own')", null);
                 return;
             }
             Bitmap bm = BitmapFactory.decodeStream(in);
@@ -220,22 +239,36 @@ public class MainActivity extends Activity {
         }
     }
 
-    private synchronized void playWelcome(float volume) {
+    /** Toca o som escolhido ("1", "2" ou "own") e devolve a duração em ms (0 se não houver). */
+    private synchronized int playWelcome(float volume, String which) {
         try {
             if (chime != null) chime.release();
+            chime = null;
+            File f = soundFile(which);
+            if (!f.exists()) return 0;
             chime = new MediaPlayer();
-            File own = new File(getFilesDir(), "welcome.custom");
-            if (own.exists()) {
-                chime.setDataSource(own.getAbsolutePath());
-            } else {
-                try (AssetFileDescriptor a = getAssets().openFd("welcome.wav")) {
-                    chime.setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength());
-                }
-            }
+            chime.setDataSource(f.getAbsolutePath());
             chime.setVolume(volume, volume);
             chime.prepare();
             chime.start();
-        } catch (Exception ignored) {
+            return chime.getDuration();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private File soundFile(String which) {
+        return new File(getFilesDir(), "own".equals(which) ? "welcome.custom" : "som" + which + ".mp3");
+    }
+
+    /** Sons que vêm no APK ficam guardados no aparelho e continuam lá depois de atualizar. */
+    private void keepSounds() {
+        for (String n : new String[]{"som1.mp3", "som2.mp3"}) {
+            try (InputStream in = getAssets().open(n); FileOutputStream o = new FileOutputStream(new File(getFilesDir(), n))) {
+                byte[] buf = new byte[8192];
+                for (int r; (r = in.read(buf)) > 0; ) o.write(buf, 0, r);
+            } catch (Exception ignored) {
+            }
         }
     }
 
@@ -271,6 +304,32 @@ public class MainActivity extends Activity {
         }
     }
 
+    private WebResourceResponse tile(String url) {
+        try {
+            File dir = new File(getCacheDir(), "tiles");
+            dir.mkdirs();
+            File f = new File(dir, url.substring(url.indexOf(".org/") + 5).replace('/', '_'));
+            if (!f.exists() || System.currentTimeMillis() - f.lastModified() > 14L * 86400000L) {
+                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c.setRequestProperty("User-Agent", "SanderoMultiSense/0.3 (+https://github.com/erickhvianaa/sandero-launcher)");
+                c.setConnectTimeout(6000);
+                c.setReadTimeout(6000);
+                if (c.getResponseCode() == 200) {
+                    File tmp = new File(f.getPath() + ".tmp");
+                    try (InputStream in = c.getInputStream(); FileOutputStream o = new FileOutputStream(tmp)) {
+                        byte[] buf = new byte[8192];
+                        for (int r; (r = in.read(buf)) > 0; ) o.write(buf, 0, r);
+                    }
+                    tmp.renameTo(f);
+                }
+                c.disconnect();
+            }
+            return f.exists() ? new WebResourceResponse("image/png", null, new FileInputStream(f)) : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private void open(Intent i) {
         try {
             startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -285,17 +344,19 @@ public class MainActivity extends Activity {
             JSONObject o = new JSONObject();
             try {
                 Location l = last;
-                int speed = obd.speed;
+                Obd ob = obd;
+                int speed = ob == null ? -1 : ob.speed;
                 if (speed < 0 && l != null && l.hasSpeed() && SystemClock.elapsedRealtime() - lastAt < 4000) {
                     speed = Math.round(l.getSpeed() * 3.6f);
                 }
                 o.put("speed", speed);
-                o.put("temp", obd.temp);
-                o.put("fuel", obd.fuel);
-                o.put("obd", obd.status);
+                o.put("temp", ob == null ? -999 : ob.temp);
+                o.put("fuel", ob == null ? -1 : ob.fuel);
+                o.put("obd", ob == null ? "iniciando" : ob.status);
                 if (l != null) {
                     o.put("lat", l.getLatitude());
                     o.put("lon", l.getLongitude());
+                    if (l.hasBearing() && l.getSpeed() > 1) o.put("bearing", l.getBearing());
                 }
                 MediaController c = player();
                 if (c != null) {
@@ -377,13 +438,21 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void sound(int volume) {
-            playWelcome(Math.max(0, Math.min(100, volume)) / 100f);
+        public int sound(int volume, String which) {
+            return playWelcome(Math.max(0, Math.min(100, volume)) / 100f, which);
         }
 
         @JavascriptInterface
-        public void resetSound() {
-            new File(getFilesDir(), "welcome.custom").delete();
+        public boolean hasSound(String which) {
+            return soundFile(which).exists();
+        }
+
+        /** Abre a rota para um endereço no app de navegação escolhido. */
+        @JavascriptInterface
+        public void navigate(String pkg, String where) {
+            String q = Uri.encode(where);
+            String url = "com.waze".equals(pkg) ? "waze://?q=" + q + "&navigate=yes" : "google.navigation:q=" + q;
+            open(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(pkg));
         }
 
         @JavascriptInterface
