@@ -433,6 +433,7 @@ public class MainActivity extends Activity {
     }
 
     private int attempt;
+    private static final String[] WAYS = {"rápido", "rápido com prioridade", "espera curta", "automático"};
     private Runnable nextTry;
 
     private void led(BluetoothDevice d) {
@@ -446,13 +447,13 @@ public class MainActivity extends Activity {
     private void connectLed(BluetoothDevice d) {
         closeGatt();
         attempt++;
-        log("Conectando (tentativa " + attempt + " de 10)...");
+        log("Conectando (tentativa " + attempt + " de 12)...  modo " + WAYS[(attempt - 1) % 4]);
         final boolean[] ready = {false}, over = {false};
         final Runnable retry = () -> {
             if (over[0] || ready[0]) return;
             over[0] = true;
             closeGatt();
-            if (attempt < 10) {
+            if (attempt < 12) {
                 Runnable again = () -> connectLed(d);
                 nextTry = again;
                 ui.postDelayed(again, 2500);
@@ -466,9 +467,11 @@ public class MainActivity extends Activity {
                     if (g != gatt) return;
                     boolean on = state == BluetoothProfile.STATE_CONNECTED;
                     log("Conexão: status " + status + ", " + (on ? "conectado" : "desconectado"));
+                    int way = (attempt - 1) % 4;
+                    if (on && way == 1) g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH);
                     if (on) ui.postDelayed(() -> {
                         if (g == gatt && !over[0]) log("Lendo canais: " + yes(g.discoverServices()));
-                    }, 800);
+                    }, way == 2 ? 250 : 0);
                     else if (!ready[0]) retry.run();
                 });
             }
@@ -483,6 +486,7 @@ public class MainActivity extends Activity {
                         return;
                     }
                     ready[0] = true;
+                    log("Funcionou no modo " + WAYS[(attempt - 1) % 4]);
                     for (BluetoothGattService sv : g.getServices()) {
                         log("Serviço " + sv.getUuid());
                         for (BluetoothGattCharacteristic c : sv.getCharacteristics())
@@ -498,9 +502,9 @@ public class MainActivity extends Activity {
             }
         };
         gatt = Build.VERSION.SDK_INT >= 23
-                ? d.connectGatt(this, false, cb, BluetoothDevice.TRANSPORT_LE)
+                ? d.connectGatt(this, (attempt - 1) % 4 == 3, cb, BluetoothDevice.TRANSPORT_LE)
                 : d.connectGatt(this, false, cb);
-        ui.postDelayed(retry, 12000);
+        ui.postDelayed(retry, 15000);
     }
 
     private BluetoothGattCharacteristic find(BluetoothGatt g, String shortId) {
