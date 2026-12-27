@@ -25,6 +25,7 @@ public class MainActivity extends Activity {
     private LinearLayout content;
     private TextView logView;
     private BluetoothGatt gatt;
+    private final Set<String> seenBonds = new HashSet<>();
     private BluetoothAdapter bt;
     private WifiManager wifi;
     private final Set<String> seen = new HashSet<>();
@@ -312,6 +313,8 @@ public class MainActivity extends Activity {
 
     private void btScreen() {
         onWifi = false;
+        if (nextTry != null) ui.removeCallbacks(nextTry);
+        closeGatt();
         content.removeAllViews();
         content.addView(button("Procurar aparelhos", this::btScan));
         content.addView(button("Abrir Bluetooth do Android", () -> open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS))));
@@ -430,9 +433,12 @@ public class MainActivity extends Activity {
     }
 
     private int attempt;
+    private Runnable nextTry;
 
     private void led(BluetoothDevice d) {
         attempt = 0;
+        stopScan();
+        if (nextTry != null) ui.removeCallbacks(nextTry);
         log("\n== TESTE LED: " + d.getName() + " ==");
         connectLed(d);
     }
@@ -440,13 +446,17 @@ public class MainActivity extends Activity {
     private void connectLed(BluetoothDevice d) {
         closeGatt();
         attempt++;
-        log("Conectando (tentativa " + attempt + " de 3)...");
+        log("Conectando (tentativa " + attempt + " de 10)...");
         final boolean[] ready = {false}, over = {false};
         final Runnable retry = () -> {
             if (over[0] || ready[0]) return;
             over[0] = true;
             closeGatt();
-            if (attempt < 3) ui.postDelayed(() -> connectLed(d), 1500);
+            if (attempt < 10) {
+                Runnable again = () -> connectLed(d);
+                nextTry = again;
+                ui.postDelayed(again, 2500);
+            }
             else log("Não consegui ler os canais deste LED.");
         };
         BluetoothGattCallback cb = new BluetoothGattCallback() {
@@ -572,7 +582,7 @@ public class MainActivity extends Activity {
                 if (a.equals(BluetoothDevice.ACTION_FOUND)) add(d, "encontrado");
                 else if (a.equals(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)) log("Busca terminada: " + seen.size() + " aparelhos");
                 else if (a.equals(BluetoothDevice.ACTION_BOND_STATE_CHANGED))
-                    log("Pareamento " + d.getName() + ": " + (d.getBondState() == 12 ? "feito" : d.getBondState() == 11 ? "em andamento" : "não pareado"));
+                    if (seenBonds.add(d.getAddress() + d.getBondState())) log("Pareamento " + d.getName() + ": " + (d.getBondState() == 12 ? "feito" : d.getBondState() == 11 ? "em andamento" : "não pareado"));
                 else if (a.equals(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION) && onWifi)
                     wifiResults();
             } catch (Throwable e) {
