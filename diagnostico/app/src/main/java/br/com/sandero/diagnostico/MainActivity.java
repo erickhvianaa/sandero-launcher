@@ -429,30 +429,68 @@ public class MainActivity extends Activity {
         }
     }
 
+    private int attempt;
+
     private void led(BluetoothDevice d) {
-        closeGatt();
+        attempt = 0;
         log("\n== TESTE LED: " + d.getName() + " ==");
-        log("Conectando...");
+        connectLed(d);
+    }
+
+    private void connectLed(BluetoothDevice d) {
+        closeGatt();
+        attempt++;
+        log("Conectando (tentativa " + attempt + " de 3)...");
+        final boolean[] ready = {false}, over = {false};
+        final Runnable retry = () -> {
+            if (over[0] || ready[0]) return;
+            over[0] = true;
+            closeGatt();
+            if (attempt < 3) ui.postDelayed(() -> connectLed(d), 1500);
+            else log("Não consegui ler os canais deste LED.");
+        };
         BluetoothGattCallback cb = new BluetoothGattCallback() {
             @Override
             public void onConnectionStateChange(BluetoothGatt g, int status, int state) {
-                log("Conexão: status " + status + ", " + (state == BluetoothProfile.STATE_CONNECTED ? "conectado" : "desconectado"));
-                if (state == BluetoothProfile.STATE_CONNECTED) g.discoverServices();
+                ui.post(() -> {
+                    if (g != gatt) return;
+                    boolean on = state == BluetoothProfile.STATE_CONNECTED;
+                    log("Conexão: status " + status + ", " + (on ? "conectado" : "desconectado"));
+                    if (on) ui.postDelayed(() -> {
+                        if (g == gatt && !over[0]) log("Lendo canais: " + yes(g.discoverServices()));
+                    }, 800);
+                    else if (!ready[0]) retry.run();
+                });
             }
 
             @Override
             public void onServicesDiscovered(BluetoothGatt g, int status) {
-                for (BluetoothGattService s : g.getServices()) {
-                    log("Serviço " + s.getUuid());
-                    for (BluetoothGattCharacteristic c : s.getCharacteristics())
-                        log("   canal " + c.getUuid() + " (prop " + c.getProperties() + ")");
-                }
-                ui.post(() -> colors(g));
+                ui.post(() -> {
+                    if (g != gatt || over[0]) return;
+                    if (g.getServices().isEmpty()) {
+                        log("Lista de canais vazia (status " + status + ")");
+                        retry.run();
+                        return;
+                    }
+                    ready[0] = true;
+                    for (BluetoothGattService sv : g.getServices()) {
+                        log("Serviço " + sv.getUuid());
+                        for (BluetoothGattCharacteristic c : sv.getCharacteristics())
+                            log("   canal " + c.getUuid() + " (prop " + c.getProperties() + ")");
+                    }
+                    colors(g, String.valueOf(d.getName()).trim());
+                });
+            }
+
+            @Override
+            public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
+                log("   gravado, status " + status);
             }
         };
         gatt = Build.VERSION.SDK_INT >= 23
                 ? d.connectGatt(this, false, cb, BluetoothDevice.TRANSPORT_LE)
                 : d.connectGatt(this, false, cb);
+        ui.postDelayed(retry, 12000);
     }
 
     private BluetoothGattCharacteristic find(BluetoothGatt g, String shortId) {
@@ -462,34 +500,67 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    /** Testa os dois protocolos mais comuns de fita RGB: canal fff3 (ELK/Lotus) e ffd9 (Triones). */
-    private void colors(BluetoothGatt g) {
-        BluetoothGattCharacteristic elk = find(g, "fff3"), tri = find(g, "ffd9");
-        if (elk == null && tri == null) {
-            log("Protocolo de LED não reconhecido. Mande o relatório com os canais acima.");
+    private static byte[] bytes(int... v) {
+        byte[] b = new byte[v.length];
+        for (int i = 0; i < v.length; i++) b[i] = (byte) v[i];
+        return b;
+    }
+
+    private void send(BluetoothGatt g, BluetoothGattCharacteristic c, byte[] data, int delay) {
+        ui.postDelayed(() -> {
+            if (g != gatt) return;
+            c.setWriteType((c.getProperties() & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
+                    ? BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                    : BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+            c.setValue(data);
+            if (!g.writeCharacteristic(c)) log("Envio recusado");
+        }, delay);
+    }
+
+    /** LEDCAR usa o canal ffe1 e exige uma senha inicial; ELK usa o canal fff3. */
+    private void colors(BluetoothGatt g, String name) {
+        BluetoothGattCharacteristic car = find(g, "ffe1"), elk = find(g, "fff3");
+        if (car == null && elk == null) {
+            log("Protocolo não reconhecido. Mande o relatório com os canais acima.");
             return;
         }
-        log("Protocolo reconhecido: " + (elk != null ? "ELK / Lotus Lantern" : "Triones"));
+        if (car != null && name.startsWith("LEDCAR")) {
+            Calendar now = Calendar.getInstance();
+            int day = now.get(Calendar.DAY_OF_WEEK);
+            int week = day == Calendar.SUNDAY ? 7 : day - 1;
+            send(g, car, bytes(0x2a, 0x02, 0xa1, 0x23, 0x45, 0x67,
+                    (week << 5) | now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), 0xaf), 300);
+        }
         content.removeAllViews();
         btList = null;
-        content.addView(button("Vermelho", () -> color(g, elk, tri, 255, 0, 0)));
-        content.addView(button("Verde", () -> color(g, elk, tri, 0, 255, 0)));
-        content.addView(button("Azul", () -> color(g, elk, tri, 0, 0, 255)));
-        content.addView(button("Branco", () -> color(g, elk, tri, 255, 255, 255)));
+        TextView t = new TextView(this);
+        t.setText(name + "\nToque nas cores e olhe qual luz muda.");
+        content.addView(t);
+        String[] names = {"Vermelho", "Verde", "Azul", "Branco"};
+        int[][] rgb = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 255, 255}};
+        for (int i = 0; i < names.length; i++) {
+            final int[] v = rgb[i];
+            final String n = names[i];
+            content.addView(button(n, () -> {
+                log("Cor: " + n);
+                if (elk != null) {
+                    send(g, elk, bytes(0x7e, 0x00, 0x04, 0xf0, 0x00, 0x01, 0xff, 0x00, 0xef), 0);
+                    send(g, elk, bytes(0x7e, 0x00, 0x05, 0x03, v[0], v[1], v[2], 0x00, 0xef), 250);
+                    send(g, elk, bytes(0x7e, 0x07, 0x05, 0x03, v[0], v[1], v[2], 0x10, 0xef), 500);
+                } else {
+                    send(g, car, bytes(0x7e, 0xff, 0x04, 0x01, 0x00, 0xff, 0xff, 0x00, 0xef), 0);
+                    send(g, car, bytes(0x7e, 0xff, 0x05, 0x03, v[0], v[1], v[2], 0xff, 0xef), 250);
+                    if (name.startsWith("LEDCAR-01")) {
+                        send(g, car, bytes(0x7b, 0xff, 0x04, 0x01, 0xff, 0xff, 0xff, 0xff, 0xbf), 500);
+                        send(g, car, bytes(0x7b, 0xff, 0x07, v[0], v[1], v[2], 0x00, 0xff, 0xbf), 750);
+                    }
+                }
+            }));
+        }
         content.addView(button("Desconectar", () -> {
             closeGatt();
             btScreen();
         }));
-    }
-
-    private void color(BluetoothGatt g, BluetoothGattCharacteristic elk, BluetoothGattCharacteristic tri, int r, int gr, int b) {
-        BluetoothGattCharacteristic c = elk != null ? elk : tri;
-        byte[] data = elk != null
-                ? new byte[]{0x7e, 0x00, 0x05, 0x03, (byte) r, (byte) gr, (byte) b, 0x00, (byte) 0xef}
-                : new byte[]{0x56, (byte) r, (byte) gr, (byte) b, 0x00, (byte) 0xf0, (byte) 0xaa};
-        c.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
-        c.setValue(data);
-        log("Cor enviada: " + yes(g.writeCharacteristic(c)) + " (olhe se a luz mudou)");
     }
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
