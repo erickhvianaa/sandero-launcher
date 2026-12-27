@@ -582,8 +582,9 @@ public class MainActivity extends Activity {
     // ---------- LED do painel ----------
 
     private static final String CONSOLE = "C0:00:00:00:00:F1", PANEL = "C0:00:00:23:10:55";
-    private static final String[] PANEL_WAYS = {"gravação direta", "direta com Bluetooth reiniciado"};
-    private int panelRun, panelTry, handle;
+    private static final String[] PANEL_WAYS = {"varredura de canais", "varredura de canais"};
+    private int panelRun, panelTry, handle, sweep;
+    private BluetoothGattCharacteristic blind;
 
     private void panelStart() {
         onWifi = false;
@@ -598,6 +599,8 @@ public class MainActivity extends Activity {
         final int run = ++panelRun;
         panelTry = 0;
         handle = -1;
+        sweep = 2;
+        blind = null;
         content.removeAllViews();
         btList = null;
         TextView t = new TextView(this);
@@ -605,11 +608,7 @@ public class MainActivity extends Activity {
         t.setText("Olhe o LED do PAINEL. O teste roda sozinho por uns 3 minutos e tenta acender cores nele.\n\n"
                 + "Se ele mudar, toque no botão abaixo na hora.");
         content.addView(t);
-        content.addView(button("O painel mudou! Parar", () -> {
-            log("PAINEL MUDOU na tentativa " + panelTry + ", modo " + PANEL_WAYS[(Math.max(panelTry, 1) - 1) % 2]);
-            panelRun++;
-            closeGatt();
-        }));
+        content.addView(button("O painel mudou! Parar", this::found));
         content.addView(button("Cancelar", () -> {
             panelRun++;
             closeGatt();
@@ -696,7 +695,7 @@ public class MainActivity extends Activity {
         int way = panelTry % 2;
         panelTry++;
         log("Painel, tentativa " + panelTry + " de 12: " + PANEL_WAYS[way]);
-        if (way == 1) {
+        if (panelTry % 4 == 0) {
             bt.disable();
             later(run, () -> bt.enable(), 2500);
             later(run, () -> panelConnect(run, way), 8000);
@@ -745,7 +744,15 @@ public class MainActivity extends Activity {
                 log("   gravado, status " + status);
             }
         });
-        later(run, next, 14000);
+        final BluetoothGatt mine = gatt;
+        later(run, () -> {
+            BluetoothManager m = (BluetoothManager) getSystemService(BLUETOOTH_SERVICE);
+            if (gatt == mine && m.getConnectionState(mine.getDevice(), BluetoothProfile.GATT) != BluetoothProfile.STATE_CONNECTED)
+                next.run();
+        }, 12000);
+        later(run, () -> {
+            if (gatt == mine) next.run();
+        }, 40000);
     }
 
     private static void setField(Object o, String name, Object value) throws Exception {
@@ -754,46 +761,98 @@ public class MainActivity extends Activity {
         f.set(o, value);
     }
 
-    /** Grava no canal sem esperar a leitura, que é onde o painel cai. */
+    /** Grava sem esperar a leitura dos canais, testando um endereço interno de cada vez. */
     private void direct(int run, BluetoothGatt g) {
         try {
             BluetoothGattService sv = new BluetoothGattService(
                     UUID.fromString("0000ffe0-0000-1000-8000-00805f9b34fb"), BluetoothGattService.SERVICE_TYPE_PRIMARY);
-            BluetoothGattCharacteristic c = new BluetoothGattCharacteristic(
+            blind = new BluetoothGattCharacteristic(
                     UUID.fromString("0000ffe1-0000-1000-8000-00805f9b34fb"), 22, BluetoothGattCharacteristic.PERMISSION_WRITE);
-            sv.addCharacteristic(c);
-            setField(c, "mInstance", handle);
+            sv.addCharacteristic(blind);
             setField(sv, "mDevice", g.getDevice());
-            Calendar now = Calendar.getInstance();
-            int day = now.get(Calendar.DAY_OF_WEEK);
-            int week = day == Calendar.SUNDAY ? 7 : day - 1;
-            byte[][] frames = {
-                    bytes(0x2a, 0x02, 0xa1, 0x23, 0x45, 0x67, (week << 5) | now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), 0xaf),
-                    bytes(0x7e, 0xff, 0x04, 0x01, 0x00, 0xff, 0xff, 0x00, 0xef),
-                    bytes(0x7e, 0xff, 0x05, 0x03, 255, 0, 0, 0xff, 0xef),
-                    bytes(0x7b, 0xff, 0x04, 0x01, 0xff, 0xff, 0xff, 0xff, 0xbf),
-                    bytes(0x7b, 0xff, 0x07, 0, 255, 0, 0x00, 0xff, 0xbf),
-                    bytes(0x7e, 0xff, 0x05, 0x03, 0, 0, 255, 0xff, 0xef),
-                    bytes(0x7b, 0xff, 0x07, 0, 0, 255, 0x00, 0xff, 0xbf)};
-            final long start = SystemClock.elapsedRealtime();
-            c.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
-            for (int i = 0; i < frames.length; i++) {
-                final int n = i;
-                later(run, () -> {
-                    if (g != gatt) return;
-                    try {
-                        setField(g, "mDeviceBusy", Boolean.FALSE);
-                    } catch (Exception ignored) {
-                    }
-                    c.setValue(frames[n]);
-                    log("   comando " + (n + 1) + " aos " + (SystemClock.elapsedRealtime() - start) + " ms: "
-                            + (g.writeCharacteristic(c) ? "enviado" : "recusado"));
-                }, i * 150);
-            }
+            step(run, g);
         } catch (Exception e) {
             log("   gravação direta indisponível: " + e);
-            g.discoverServices();
         }
+    }
+
+    private void step(int run, BluetoothGatt g) {
+        if (g != gatt) return;
+        if (sweep > 30) {
+            log("Todos os canais testados.");
+            panelRun++;
+            closeGatt();
+            return;
+        }
+        log("   canal " + sweep);
+        paint(g, sweep, 255, 0, 0);
+        later(run, () -> {
+            if (g != gatt) return;
+            sweep++;
+            step(run, g);
+        }, 800);
+    }
+
+    /** Senha, ligar e cor, nos dois formatos do LEDCAR-01. */
+    private void paint(BluetoothGatt g, int channel, int r, int gr, int b) {
+        Calendar now = Calendar.getInstance();
+        int day = now.get(Calendar.DAY_OF_WEEK);
+        int week = day == Calendar.SUNDAY ? 7 : day - 1;
+        byte[][] frames = {
+                bytes(0x2a, 0x02, 0xa1, 0x23, 0x45, 0x67, (week << 5) | now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), 0xaf),
+                bytes(0x7e, 0xff, 0x04, 0x01, 0x00, 0xff, 0xff, 0x00, 0xef),
+                bytes(0x7e, 0xff, 0x05, 0x03, r, gr, b, 0xff, 0xef),
+                bytes(0x7b, 0xff, 0x04, 0x01, 0xff, 0xff, 0xff, 0xff, 0xbf),
+                bytes(0x7b, 0xff, 0x07, r, gr, b, 0x00, 0xff, 0xbf)};
+        BluetoothGattCharacteristic c = blind;
+        for (int i = 0; i < frames.length; i++) {
+            final byte[] data = frames[i];
+            ui.postDelayed(() -> {
+                if (g != gatt) return;
+                try {
+                    setField(c, "mInstance", channel);
+                    setField(g, "mDeviceBusy", Boolean.FALSE);
+                } catch (Exception ignored) {
+                }
+                c.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
+                c.setValue(data);
+                if (!g.writeCharacteristic(c)) log("   recusado no canal " + channel);
+            }, i * 130);
+        }
+    }
+
+    /** Para a varredura sem desconectar, para confirmar qual canal funcionou. */
+    private void found() {
+        panelRun++;
+        log("PAINEL MUDOU perto do canal " + sweep + ", tentativa " + panelTry);
+        if (gatt == null || blind == null) return;
+        confirm(gatt, new int[]{Math.min(sweep, 30)});
+    }
+
+    private void confirm(BluetoothGatt g, int[] ch) {
+        content.removeAllViews();
+        TextView t = new TextView(this);
+        t.setTextSize(18);
+        t.setText("Canal " + ch[0] + "\nToque nas cores. Se o painel não mudar, tente o canal anterior.");
+        content.addView(t);
+        String[] names = {"Vermelho", "Verde", "Azul"};
+        int[][] rgb = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}};
+        for (int i = 0; i < 3; i++) {
+            final int[] v = rgb[i];
+            final String n = names[i];
+            content.addView(button(n, () -> {
+                log("Painel " + n + " no canal " + ch[0]);
+                paint(g, ch[0], v[0], v[1], v[2]);
+            }));
+        }
+        content.addView(button("Canal anterior", () -> {
+            ch[0] = Math.max(1, ch[0] - 1);
+            confirm(g, ch);
+        }));
+        content.addView(button("Próximo canal", () -> {
+            ch[0]++;
+            confirm(g, ch);
+        }));
     }
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
