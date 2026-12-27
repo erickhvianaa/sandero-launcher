@@ -60,13 +60,24 @@ public class MainActivity extends Activity {
     private MediaPlayer chime;
     private boolean immersive = true;
     private long offAt;
+    private volatile float trip;
+    private Location tripFrom;
+    private String coverFor = "";
+    private volatile Bitmap onlineCover;
+    private volatile String onlineFor = "";
+    private volatile long coverRetryAt;
 
     /** Quando a tela volta depois de um tempo apagada (carro ligado de novo), dá as boas-vindas. */
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
-            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) offAt = SystemClock.elapsedRealtime();
-            else if (offAt > 0 && SystemClock.elapsedRealtime() - offAt > 20000) web.evaluateJavascript("welcome()", null);
+            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
+                offAt = SystemClock.elapsedRealtime();
+                web.evaluateJavascript("sleep()", null);
+            } else {
+                boolean again = offAt > 0 && SystemClock.elapsedRealtime() - offAt > 20000;
+                web.evaluateJavascript(again ? "welcome()" : "wake()", null);
+            }
         }
     };
 
@@ -74,6 +85,16 @@ public class MainActivity extends Activity {
         public void onLocationChanged(Location l) {
             last = l;
             lastAt = SystemClock.elapsedRealtime();
+            // distância do trajeto: ignora leituras imprecisas e o "passeio" do GPS com o carro parado
+            if (!l.hasAccuracy() || l.getAccuracy() > 25) return;
+            if (tripFrom == null) {
+                tripFrom = l;
+            } else if (l.getSpeed() > 2) {
+                trip += tripFrom.distanceTo(l);
+                tripFrom = l;
+            } else {
+                tripFrom = l;
+            }
         }
 
         public void onStatusChanged(String p, int s, Bundle e) {
@@ -93,6 +114,7 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         web.setBackgroundColor(0xFF000000);
         web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setTextZoom(100); // a fonte grande do Android não pode desmontar o desenho
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setMediaPlaybackRequiresUserGesture(false);
         web.setWebViewClient(new WebViewClient() {
@@ -104,6 +126,7 @@ public class MainActivity extends Activity {
         });
         web.addJavascriptInterface(new Bridge(), "Car");
         setContentView(web);
+        keepSounds();
         web.loadUrl("file:///android_asset/index.html");
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, 1);
@@ -111,7 +134,6 @@ public class MainActivity extends Activity {
             startGps();
         }
         SharedPreferences p = prefs();
-        keepSounds();
         // o que é pesado espera a animação de boas-vindas terminar
         final String mode = p.getString("obd_mode", "auto"), addr = p.getString("obd_addr", "");
         web.postDelayed(new Runnable() {
@@ -264,9 +286,13 @@ public class MainActivity extends Activity {
     /** Sons que vêm no APK ficam guardados no aparelho e continuam lá depois de atualizar. */
     private void keepSounds() {
         for (String n : new String[]{"som1.mp3", "som2.mp3"}) {
-            try (InputStream in = getAssets().open(n); FileOutputStream o = new FileOutputStream(new File(getFilesDir(), n))) {
+            File f = new File(getFilesDir(), n);
+            try (InputStream in = getAssets().open(n)) {
+                if (f.length() == in.available()) continue;
+                FileOutputStream o = new FileOutputStream(f);
                 byte[] buf = new byte[8192];
                 for (int r; (r = in.read(buf)) > 0; ) o.write(buf, 0, r);
+                o.close();
             } catch (Exception ignored) {
             }
         }
@@ -302,6 +328,80 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** Capa enviada pelo player. O desenho genérico com fundo transparente não conta. */
+    private static Bitmap playerCover(MediaMetadata md) {
+        for (String k : new String[]{MediaMetadata.METADATA_KEY_ALBUM_ART, MediaMetadata.METADATA_KEY_ART, MediaMetadata.METADATA_KEY_DISPLAY_ICON}) {
+            Bitmap b = md.getBitmap(k);
+            if (b == null || b.getWidth() < 100) continue;
+            int x = b.getWidth() - 2, y = b.getHeight() - 2;
+            if (b.hasAlpha() && ((b.getPixel(1, 1) >>> 24) < 250 || (b.getPixel(x, y) >>> 24) < 250)) continue;
+            return b;
+        }
+        return null;
+    }
+
+    private synchronized void findCover(final String key, final String title, final String artist) {
+        if (title == null || title.length() == 0) return;
+        if (key.equals(coverFor) && (coverRetryAt == 0 || SystemClock.elapsedRealtime() < coverRetryAt)) return;
+        coverFor = key;
+        coverRetryAt = 0;
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    Bitmap b = Online.cover(title, artist);
+                    if (b != null) {
+                        onlineCover = b;
+                        onlineFor = key;
+                    }
+                } catch (Exception offline) {
+                    coverRetryAt = SystemClock.elapsedRealtime() + 30000;
+                }
+            }
+        }, "cover").start();
+    }
+
+    /** -1 desligado, 0 ligado sem rede, 1 a 3 força do sinal. */
+    private int wifi() {
+        try {
+            android.net.wifi.WifiManager w = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (!w.isWifiEnabled()) return -1;
+            android.net.ConnectivityManager c = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.NetworkInfo n = c.getNetworkInfo(android.net.ConnectivityManager.TYPE_WIFI);
+            if (n == null || !n.isConnected()) return 0;
+            return 1 + android.net.wifi.WifiManager.calculateSignalLevel(w.getConnectionInfo().getRssi(), 3);
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    /** 0 desligado, 1 ligado, 2 com aparelho conectado. */
+    private int bluetooth() {
+        try {
+            android.bluetooth.BluetoothAdapter a = android.bluetooth.BluetoothAdapter.getDefaultAdapter();
+            if (a == null || !a.isEnabled()) return 0;
+            // 11 e 16 são os perfis usados quando a multimídia recebe o áudio do celular
+            for (int profile : new int[]{1, 2, 11, 16}) {
+                if (a.getProfileConnectionState(profile) == android.bluetooth.BluetoothProfile.STATE_CONNECTED) return 2;
+            }
+            return 1;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private boolean canListen() {
+        String on = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        return on != null && on.contains(getPackageName() + "/");
+    }
+
+    private void reply(final String fn, final String json) {
+        runOnUiThread(new Runnable() {
+            public void run() {
+                web.evaluateJavascript(fn + "(" + json + ")", null);
+            }
+        });
     }
 
     private WebResourceResponse tile(String url) {
@@ -345,11 +445,15 @@ public class MainActivity extends Activity {
             try {
                 Location l = last;
                 Obd ob = obd;
-                int speed = ob == null ? -1 : ob.speed;
-                if (speed < 0 && l != null && l.hasSpeed() && SystemClock.elapsedRealtime() - lastAt < 4000) {
-                    speed = Math.round(l.getSpeed() * 3.6f);
-                }
-                o.put("speed", speed);
+                o.put("speed", ob == null ? -1 : ob.speed);
+                o.put("rpm", ob == null ? -1 : ob.rpm);
+                o.put("volts", ob == null ? -1 : ob.volts);
+                o.put("moving", l != null && l.getSpeed() > 2 && SystemClock.elapsedRealtime() - lastAt < 4000);
+                o.put("trip", Math.round(trip));
+                o.put("wifi", wifi());
+                o.put("bt", bluetooth());
+                o.put("listen", canListen());
+                if (MediaListener.nav != null) o.put("nav", MediaListener.nav);
                 o.put("temp", ob == null ? -999 : ob.temp);
                 o.put("fuel", ob == null ? -1 : ob.fuel);
                 o.put("obd", ob == null ? "iniciando" : ob.status);
@@ -374,7 +478,10 @@ public class MainActivity extends Activity {
                         if (playing) pos += (long) ((SystemClock.elapsedRealtime() - s.getLastPositionUpdateTime()) * s.getPlaybackSpeed());
                         o.put("dur", dur);
                         o.put("pos", Math.max(0, Math.min(pos, dur)));
-                        o.put("artKey", title + "|" + artist);
+                        String key = title + "|" + artist;
+                        boolean own = playerCover(md) != null;
+                        if (!own) findCover(key, title, artist);
+                        o.put("artKey", key + "|" + own + "|" + key.equals(onlineFor));
                     }
                 }
             } catch (Exception ignored) {
@@ -387,8 +494,9 @@ public class MainActivity extends Activity {
             MediaController c = player();
             MediaMetadata md = c == null ? null : c.getMetadata();
             if (md == null) return "";
-            Bitmap b = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
-            if (b == null) b = md.getBitmap(MediaMetadata.METADATA_KEY_ART);
+            Bitmap b = playerCover(md);
+            String key = md.getString(MediaMetadata.METADATA_KEY_TITLE) + "|" + md.getString(MediaMetadata.METADATA_KEY_ARTIST);
+            if (b == null && key.equals(onlineFor)) b = onlineCover;
             if (b == null) return "";
             return png(Bitmap.createScaledBitmap(b, 420, 420, true));
         }
@@ -406,6 +514,34 @@ public class MainActivity extends Activity {
                 a.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
                 a.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, key));
             }
+        }
+
+        @JavascriptInterface
+        public void search(final String q) {
+            new Thread(new Runnable() {
+                public void run() {
+                    Location l = last;
+                    try {
+                        reply("found", Online.search(q, l == null ? 0 : l.getLatitude(), l == null ? 0 : l.getLongitude()));
+                    } catch (Exception e) {
+                        reply("found", "null");
+                    }
+                }
+            }, "search").start();
+        }
+
+        @JavascriptInterface
+        public void route(final double toLat, final double toLon) {
+            final Location l = last;
+            new Thread(new Runnable() {
+                public void run() {
+                    try {
+                        reply("routed", l == null ? "null" : Online.route(l.getLatitude(), l.getLongitude(), toLat, toLon));
+                    } catch (Exception e) {
+                        reply("routed", "null");
+                    }
+                }
+            }, "route").start();
         }
 
         @JavascriptInterface
@@ -508,6 +644,7 @@ public class MainActivity extends Activity {
             else if ("settings".equals(what)) open(new Intent(android.provider.Settings.ACTION_SETTINGS));
             else if ("home".equals(what)) open(new Intent(android.provider.Settings.ACTION_HOME_SETTINGS));
             else if ("bluetooth".equals(what)) open(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS));
+            else if ("wifi".equals(what)) open(new Intent(android.provider.Settings.ACTION_WIFI_SETTINGS));
             else if ("logo".equals(what)) pick(PICK_LOGO, "image/*");
             else if ("sound".equals(what)) pick(PICK_SOUND, "audio/*");
         }

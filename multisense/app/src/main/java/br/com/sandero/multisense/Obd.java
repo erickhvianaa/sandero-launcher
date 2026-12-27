@@ -12,7 +12,8 @@ import java.util.UUID;
 
 /** Leitura simples de um ELM327 (USB ou Bluetooth pareado): velocidade, temperatura do motor e combustível. */
 class Obd implements Runnable {
-    volatile int speed = -1, temp = -999, fuel = -1;
+    volatile int speed = -1, temp = -999, fuel = -1, rpm = -1;
+    volatile float volts = -1;
     volatile String status = "desligado";
     private volatile boolean run = true;
     private final Context ctx;
@@ -72,6 +73,10 @@ class Obd implements Runnable {
                         if (t >= 0) temp = t - 40;
                         int f = value(query(in, out, "012F", 2500), "2F");
                         if (f >= 0) fuel = Math.round(f * 100f / 255f);
+                        volts = voltage(query(in, out, "ATRV", 1500));
+                    }
+                    if (cycle % 3 == 1) {
+                        rpm = word(query(in, out, "010C", 1500), "0C") / 4;
                     }
                     cycle++;
                     Thread.sleep(350);
@@ -81,6 +86,8 @@ class Obd implements Runnable {
                 speed = -1;
                 temp = -999;
                 fuel = -1;
+                rpm = -1;
+                volts = -1;
             } finally {
                 try {
                     if (usb != null) usb.close();
@@ -133,6 +140,26 @@ class Obd implements Runnable {
             }
         }
         return sb.toString();
+    }
+
+    private float voltage(String r) {
+        try {
+            return Float.parseFloat(r.replaceAll("[^0-9.]", ""));
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    /** Resposta de dois bytes; negativo quando o carro não informa. */
+    private int word(String r, String pid) {
+        String s = r.replaceAll("\\s", "").toUpperCase(Locale.US);
+        int k = s.indexOf("41" + pid);
+        if (k < 0 || s.length() < k + 8) return -4;
+        try {
+            return Integer.parseInt(s.substring(k + 4, k + 8), 16);
+        } catch (Exception e) {
+            return -4;
+        }
     }
 
     private int value(String r, String pid) {

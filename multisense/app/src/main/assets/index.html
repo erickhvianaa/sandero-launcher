@@ -11,7 +11,10 @@ button:active{transform:scale(.94)}
 input{font:inherit}
 #root{position:absolute;left:0;top:0;transform-origin:0 0;display:flex;flex-direction:column;background:radial-gradient(circle at 80% 0,#1a1730,#0a0911 60%)}
 header{height:58px;flex:none;background:var(--a);background:linear-gradient(90deg,#09080f 0,#09080f 250px,var(--a) 430px);display:flex;align-items:center;justify-content:space-between;padding:0 24px;font-size:24px;font-weight:600;transition:background-color .5s}
-header>span{width:260px}
+header>span{width:330px}
+#status button{vertical-align:middle;margin-right:14px;opacity:.4}#status button.on{opacity:1}
+#status svg{width:30px;height:30px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+body.welcoming #root{visibility:hidden}
 #logo{height:42px;max-width:250px;object-fit:contain;object-position:left;vertical-align:middle}
 .row{display:flex;align-items:center}.col{display:flex;flex-direction:column}
 .f1{flex:1;min-width:0}
@@ -69,17 +72,22 @@ input[type=text]{background:#0f0d18;color:#fff;border:2px solid #3a3750;border-r
 .cover{position:relative;overflow:hidden;background:#2e2a45;border-radius:14px;text-align:center}
 .cover img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .7s}
 .cover img.on{opacity:1}
+.disc{position:absolute;left:50%;top:50%;border-radius:50%;background:repeating-radial-gradient(circle,#15131f 0,#15131f 5px,#211d30 6px,#15131f 7px)}
+.disc:before{content:'';position:absolute;left:34%;top:34%;width:32%;height:32%;border-radius:50%;background:var(--a)}
+.disc:after{content:'';position:absolute;left:47%;top:47%;width:6%;height:6%;border-radius:50%;background:#fff}
+.glow{animation:glow 2.6s ease-in-out infinite alternate}
 .eq{display:inline-block;height:18px;margin-right:8px;vertical-align:middle}
 .eq i{display:inline-block;width:4px;height:18px;margin-right:3px;background:var(--a);transform-origin:bottom;transform:scaleY(.2)}
 .playing .eq i{animation:eq .9s ease-in-out infinite alternate}
 .eq i:nth-child(2){animation-delay:-.5s!important}.eq i:nth-child(3){animation-delay:-.2s!important}.eq i:nth-child(4){animation-delay:-.7s!important}
 @keyframes eq{from{transform:scaleY(.2)}to{transform:scaleY(1)}}
 /* mapa */
-#tiles{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.95) saturate(.6)}
+#tiles{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;filter:grayscale(1) invert(1) brightness(.85) contrast(1.05)}
 #tiles img{position:absolute;width:256px;height:256px}
-#tint{position:absolute;left:0;top:0;right:0;bottom:0;background:var(--a);opacity:.1;pointer-events:none}
+#tint{position:absolute;left:0;top:0;right:0;bottom:0;background:#1d3b6e;opacity:.24;pointer-events:none}
+#line{position:absolute;left:0;top:0;pointer-events:none;fill:none;stroke-linecap:round;stroke-linejoin:round}
 #me{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;transition:transform .6s}
-#halo{position:absolute;left:50%;top:50%;width:90px;height:90px;margin:-45px 0 0 -45px;border-radius:45px;background:var(--a);opacity:0;animation:halo 2.4s ease-out infinite}
+#halo{position:absolute;left:50%;top:50%;width:90px;height:90px;margin:-45px 0 0 -45px;border-radius:45px;background:#2f8cff;opacity:0;animation:halo 2.4s ease-out infinite}
 @keyframes halo{0%{transform:scale(.4);opacity:.6}100%{transform:scale(1.6);opacity:0}}
 #nomap{position:absolute;left:0;top:0;right:0;bottom:0;background:radial-gradient(circle at 50% 70%,#221a3a,#0d0b17);text-align:center}
 #nomap img{width:76%;margin-top:12%}
@@ -104,18 +112,18 @@ body.off #halo{display:none}
 </head>
 <body>
 <div id="root">
-<header><span><img id="logo" src="logo.png" alt=""></span><span style="width:170px;height:6px;border-radius:3px;background:#fff"></span><span style="text-align:right"><span id="weather"></span>&nbsp;&nbsp;<span id="clock"></span></span></header>
+<header><span><img id="logo" src="logo.png" alt=""></span><span style="width:170px;height:6px;border-radius:3px;background:#fff"></span><span id="status" style="text-align:right;white-space:nowrap"><button id="sWifi" onclick="Car.action('wifi')"><svg viewBox="0 0 24 24"><path id="w3" d="M2 8.5a15 15 0 0 1 20 0"/><path id="w2" d="M5.5 12a10 10 0 0 1 13 0"/><path id="w1" d="M9 15.5a5 5 0 0 1 6 0"/><path d="M12 19h.01"/></svg></button><button id="sBt" onclick="Car.action('bluetooth')"><svg viewBox="0 0 24 24"><path d="M7 7l10 10-5 4V3l5 4L7 17"/><path id="btd" d="M4 12h.01M20 12h.01"/></svg></button><span id="weather"></span>&nbsp;&nbsp;<span id="clock"></span></span></header>
 <div id="body">
 <nav id="nav"></nav>
 
 <section id="home">
   <div id="map" class="card f1" style="padding:0;position:relative;overflow:hidden;background:#111a34">
     <div id="nomap"><img src="car.png" alt=""><div class="dim" style="font-size:20px">Procurando sinal de GPS…</div></div>
-    <div id="tiles"></div><div id="tint"></div>
+    <div id="tiles"></div><div id="tint"></div><svg id="line"><path id="l1" stroke="#0b2a55" stroke-width="12"/><path id="l2" stroke="#2f8cff" stroke-width="7"/></svg>
     <div id="halo"></div>
-    <svg id="me" viewBox="0 0 24 24"><path d="M12 2L20 21L12 16.5L4 21Z" fill="var(--a)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
+    <svg id="me" viewBox="0 0 24 24"><path d="M12 2L20 21L12 16.5L4 21Z" fill="#2f8cff" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
     <div class="row" style="position:absolute;left:14px;right:14px;top:14px">
-      <button class="btn f1" style="background:rgba(20,18,32,.92);text-align:left" onclick="openMap()">🔍&nbsp; Para onde vamos?</button>
+      <button class="btn f1" style="background:rgba(20,18,32,.92);text-align:left" onclick="openSearch()">🔍&nbsp; Para onde vamos?</button>
       <button class="btn" style="margin-left:10px;background:rgba(20,18,32,.92)" onclick="nav2('house')">Casa</button>
       <button class="btn" style="margin-left:10px;background:rgba(20,18,32,.92)" onclick="nav2('work')">Trabalho</button>
     </div>
@@ -124,11 +132,22 @@ body.off #halo{display:none}
       <button class="btn" style="width:58px;font-size:30px;background:rgba(20,18,32,.92)" onclick="zoom(-1)">−</button>
     </div>
     <small style="position:absolute;left:84px;bottom:8px;text-shadow:0 1px 2px #000">© OpenStreetMap</small>
-    <div id="bubble" style="position:absolute;right:16px;bottom:16px;width:124px;height:124px;border-radius:62px;background:#14131f;border:5px solid var(--a);text-align:center;padding-top:20px"><b class="vspeed" style="font-size:50px">--</b><div class="dim">km/h</div></div>
+    <div id="navcard" class="row" onclick="openMap()" style="display:none;position:absolute;left:14px;top:86px;width:430px;padding:10px 14px;border-radius:16px;background:#0f5c3a"><img id="navicon" alt="" style="width:60px;height:60px;margin-right:12px"><div class="f1"><b id="navtitle" style="font-size:28px" class="ell"></b><div id="navtext" class="ell" style="font-size:18px"></div><div id="navsub" class="ell" style="font-size:14px;opacity:.8"></div></div></div>
+    <div id="rcard" class="row" style="display:none;position:absolute;left:84px;right:160px;bottom:32px;padding:10px 12px;border-radius:16px;background:rgba(16,18,30,.95)">
+      <div class="f1"><b id="rsum" style="font-size:24px" class="ell"></b><div id="rname" class="ell dim" style="font-size:15px"></div></div>
+      <button class="chip" id="rview" onclick="overview=!overview;drawMap()">Ver rota</button><button class="chip" onclick="openRoute()">Navegar</button><button class="chip" onclick="endRoute()">✕</button>
+    </div>
+    <div id="bubble" style="position:absolute;right:16px;bottom:16px;width:128px;height:128px;border-radius:64px;background:#10121e;border:5px solid #2f8cff;text-align:center"><b class="vspeed" style="position:absolute;left:0;right:0;top:18px;font-size:48px;line-height:54px">--</b><div id="unit" class="dim" style="position:absolute;left:0;right:0;top:76px;font-size:16px;line-height:20px">km/h</div></div>
   </div>
   <div class="col" style="width:370px;margin-left:14px">
-    <div class="card col f1 player" style="padding:12px;margin-bottom:12px;min-height:0">
-      <button class="cover f1" onclick="go('music')" style="width:100%;min-height:0;font-size:80px">♫<img class="art" alt=""></button>
+    <div id="idle" class="card col f1" style="display:none;align-items:center;justify-content:space-between;padding:14px;margin-bottom:12px;min-height:0;overflow:hidden">
+      <div style="text-align:center"><div id="bigclock" style="font-size:66px;font-weight:800;line-height:70px">--:--</div><div id="today" class="dim" style="font-size:17px"></div></div>
+      <div class="f1" style="position:relative;width:100%;min-height:0;margin:6px 0"><div class="glow" style="position:absolute;left:10%;right:10%;bottom:6%;height:16px;border-radius:50%;background:var(--a);filter:blur(10px)"></div><img src="car.png" alt="" style="position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain"></div>
+      <div class="dim" style="font-size:18px;margin-bottom:10px">Que tal uma música?</div>
+      <div class="row" style="width:100%"><button class="btn acc f1" style="height:62px;margin-right:10px" onclick="Car.media('toggle')">▶&nbsp; Tocar</button><button class="btn f1" style="height:62px" onclick="Car.launch(cfg.musicApp)">Abrir app</button></div>
+    </div>
+    <div id="now" class="card col f1 player" style="padding:12px;margin-bottom:12px;min-height:0">
+      <button class="cover f1" onclick="go('music')" style="width:100%;min-height:0"><span class="disc" style="width:130px;height:130px;margin:-65px 0 0 -65px"></span><img class="art" alt=""></button>
       <div style="text-align:center;margin:8px 0 6px">
         <div class="ell" style="font-size:23px;font-weight:700"><span class="eq"><i></i><i></i><i></i><i></i></span><span class="mtitle">Nada tocando</span></div>
         <div class="martist ell dim" style="font-size:17px"></div>
@@ -141,13 +160,18 @@ body.off #halo{display:none}
         <button class="btn" style="width:100px;height:66px" onclick="Car.media('next')">▶|</button>
       </div>
     </div>
-    <div id="quick" class="card row" style="justify-content:space-around;padding:8px;flex:none"></div>
+    <button id="quick" class="card row" style="padding:10px 6px;flex:none;width:100%" onclick="go('car')">
+      <span class="f1" style="text-align:center"><b id="qTemp" style="font-size:22px">--</b><small class="dim" style="display:block">Motor</small></span>
+      <span class="f1" style="text-align:center"><b id="qVolt" style="font-size:22px">--</b><small class="dim" style="display:block">Bateria</small></span>
+      <span class="f1" style="text-align:center"><b id="qFuel" style="font-size:22px">--</b><small class="dim" style="display:block">Tanque</small></span>
+      <span class="f1" style="text-align:center"><b id="qTrip" style="font-size:22px">--</b><small class="dim" style="display:block">Trajeto km</small></span>
+    </button>
   </div>
 </section>
 
 <section id="music">
   <div class="card f1 row" style="padding:30px">
-    <div class="cover" style="width:440px;height:440px;flex:none;font-size:110px;line-height:440px;border-radius:20px">♫<img class="art" alt=""></div>
+    <div class="cover" style="width:440px;height:440px;flex:none;border-radius:20px"><span class="disc" style="width:340px;height:340px;margin:-170px 0 0 -170px"></span><img class="art" alt=""></div>
     <div class="col f1 player" style="margin-left:40px">
       <div class="ell" style="font-size:40px;font-weight:700"><span class="eq"><i></i><i></i><i></i><i></i></span><span class="mtitle">Nada tocando</span></div>
       <div class="martist ell dim" style="font-size:26px;margin:8px 0 32px"></div>
@@ -158,7 +182,7 @@ body.off #halo{display:none}
         <button class="btn acc play" style="width:150px;height:126px;font-size:42px;border-radius:30px" onclick="Car.media('toggle')">▶</button>
         <button class="btn" style="width:120px;height:106px;font-size:30px" onclick="Car.media('next')">▶|</button>
       </div>
-      <div class="row"><button class="btn f1" style="margin-right:12px" onclick="Car.launch(cfg.musicApp)">Abrir app de música</button><button class="btn f1" onclick="Car.action('notifications')">Permitir leitura</button></div>
+      <div class="row"><button class="btn f1" onclick="Car.launch(cfg.musicApp)">Abrir app de música</button><button id="perm" class="btn f1" style="margin-left:12px;display:none" onclick="Car.action('notifications')">Permitir leitura</button></div>
     </div>
   </div>
 </section>
@@ -266,6 +290,10 @@ body.off #halo{display:none}
   <div class="row" style="width:100%"><button class="btn f1" style="margin-right:10px" onclick="$('picker').style.display='none'">Cancelar</button><button id="pok" class="btn acc f1">OK</button></div>
 </div></div>
 
+<div id="search" class="modal" style="align-items:flex-start"><div class="card col" style="width:860px;max-height:96%;margin-top:14px">
+  <div class="row"><input id="q" type="text" class="f1" style="width:auto" placeholder="Rua, lugar, bairro, cidade"><button class="btn acc" style="margin-left:10px" onclick="doSearch()">Buscar</button><button class="btn" style="margin-left:10px" onclick="openMap()">Abrir mapa</button><button class="btn" style="margin-left:10px" onclick="$('search').style.display='none'">✕</button></div>
+  <div id="results" style="overflow-y:auto;margin-top:10px"></div>
+</div></div>
 <div id="wave"></div>
 <div id="welcome"><div id="streaks"></div><img id="wlogo" src="logo.png" alt=""><div id="greet"><div id="gav"><svg width="150" height="150"><circle cx="75" cy="75" r="72"/></svg><span id="gini"></span></div><div id="ghi">Olá,</div><div id="gname"></div></div></div>
 
@@ -320,8 +348,6 @@ function paint(){
 MODES.forEach(function(x){var b=el('button','line f1',$('modes'),x[1]);b.id='m_'+x[0];b.style.cssText='height:50px;margin-right:8px;font-weight:700';b.onclick=function(){set('mode',x[0])}});
 [['painel','Painel'],['portas','Portas'],['pes','Pés']].forEach(function(z){var b=el('button','btn f1',$('zones'),z[1]);b.id='b_'+z[0];b.style.marginRight='8px';b.onclick=function(){set(z[0],!cfg[z[0]])}});
 [['Iluminação','light','#b0208f',function(){go('light')}],['Spotify','spotify','#168a43',function(){Car.launch('com.spotify.music')}],['Maps','map','#1d5fb8',openMap],['Waze','waze','#1688b8',function(){Car.launch('com.waze')}],['Assistente','mic','#5a4fb0',function(){Car.action('assistant')}],['Telefone','phone','#2a8a6f',function(){Car.action('phone')}],['Música','music','#c2410c',function(){go('music')}],['OBD','obd','#9a7b0a',function(){go('settings');tab('obd')}],['Ajustes','gear','#4b5570',function(){go('settings')}]].forEach(function(s,i){var b=el('button','card tile',$('short'));b.style.animationDelay=i*40+'ms';b.style.padding='8px';b.innerHTML='<span class="ico" style="background:'+s[2]+'">'+ic(s[1])+'</span><span>'+s[0]+'</span>';b.onclick=s[3]});
-[['mic','Assistente','assistant'],['phone','Telefone','phone'],['sms','Mensagens','sms']].forEach(function(q){var b=el('button','tile',$('quick'));b.innerHTML='<span class="ico" style="background:#2e2a45;margin-bottom:4px">'+ic(q[0])+'</span><small>'+q[1]+'</small>';b.onclick=function(){Car.action(q[2])}});
-
 /* rodas de cores */
 function wheel(cv){var c=cv.getContext('2d');for(var h=0;h<360;h++){c.beginPath();c.strokeStyle='hsl('+h+',90%,55%)';c.lineWidth=36;c.arc(120,120,100,(h-91)*Math.PI/180,(h-89)*Math.PI/180);c.stroke()}}
 function hue(cv,e){var r=cv.getBoundingClientRect();return Math.round((Math.atan2(e.clientX-r.left-r.width/2,-(e.clientY-r.top-r.height/2))*180/Math.PI+360)%360)}
@@ -383,55 +409,112 @@ function tab(t){
     button('Ajustes do Android','','Abrir',function(){Car.action('settings')});
     button('Bluetooth','','Abrir',function(){Car.action('bluetooth')});
     button('Restaurar ajustes da launcher','Volta cores e opções ao padrão','Restaurar',function(){if(confirm('Restaurar os ajustes?')){for(var k in DEF)cfg[k]=DEF[k];save();paint();tab('system')}});
-    opt('Sandero MultiSense','Versão 0.3 · tela '+screen.width+'×'+screen.height+' · área usada '+innerWidth+'×'+innerHeight);
+    opt('Sandero MultiSense','Versão 0.4 · tela '+screen.width+'×'+screen.height+' · área usada '+innerWidth+'×'+innerHeight);
   }
   p.scrollTop=keep;
 }
 
-/* boas-vindas: só transform e opacity, para rodar liso */
-var wTimers=[],wLast=-60000;
+/* boas-vindas: só começa quando a tela desenha liso e avança quadro a quadro, sem pular etapas */
+var wOn=false,wRaf=0,wEnd=0,wLast=-60000;
 function welcome(force){
-  if(!force&&(!cfg.welcome||Date.now()-wLast<30000))return;
-  wLast=Date.now();endWelcome(true);
+  if(!force&&(!cfg.welcome||Date.now()-wLast<30000)){wake();return}
+  wLast=Date.now();endWelcome(true);wOn=true;
   var w=$('welcome'),st=$('streaks'),name=(cfg.name||'').trim();
-  var n=cfg.anim2==='full'?18:cfg.anim2==='lite'?8:0;
-  st.innerHTML='';
+  var n=cfg.anim2==='full'?14:cfg.anim2==='lite'?6:0;
   for(var i=0;i<n;i++){var l=el('div','streak',st),d=1.1+(i*37%10)/8;l.style.top=(i*53%100)+10+'%';l.style.width=(90+i*29%170)+'px';l.style.animationDuration=d+'s';l.style.animationDelay=-(i*71%100)/100*d+'s';l.style.opacity=.45+(i*13%50)/100}
   $('gini').textContent=name.charAt(0).toUpperCase();$('gname').textContent=name.toUpperCase();
-  w.style.display='block';w.style.opacity=1;
-  var ms=cfg.sound?Car.sound(cfg.volume,cfg.som):0;
-  var T=Math.max(5000,Math.min(10000,ms||6000));
-  function at(t,fn){wTimers.push(setTimeout(fn,t))}
-  at(250,function(){$('wlogo').className='on'});
-  at(T*.45,function(){$('wlogo').className=''});
-  at(T*.53,function(){$('greet').className='on'});
-  at(T-500,function(){endWelcome(false)});
+  w.style.display='block';w.style.opacity=1;document.body.classList.add('welcoming');
+  var first=0,prev=0,good=0,t=0,T=6000,stage=0;
+  function warm(now){
+    if(!first)first=now;
+    good=prev&&now-prev<50?good+1:0;prev=now;
+    if(good<15&&now-first<8000){wRaf=requestAnimationFrame(warm);return}
+    var ms=cfg.sound?Car.sound(cfg.volume,cfg.som):0;
+    T=Math.max(5000,Math.min(10000,ms||6000));prev=0;wRaf=requestAnimationFrame(step);
+  }
+  function step(now){
+    if(prev)t+=Math.min(now-prev,50);prev=now;
+    if(stage===0&&t>150){stage=1;$('wlogo').className='on'}
+    if(stage===1&&t>T*.45){stage=2;$('wlogo').className=''}
+    if(stage===2&&t>T*.53){stage=3;$('greet').className='on'}
+    if(t<T-500)wRaf=requestAnimationFrame(step);else endWelcome(false);
+  }
+  wRaf=requestAnimationFrame(warm);
 }
 function endWelcome(now){
-  wTimers.forEach(clearTimeout);wTimers=[];
+  cancelAnimationFrame(wRaf);clearTimeout(wEnd);wOn=false;document.body.classList.remove('welcoming');
   function reset(){$('welcome').style.display='none';$('streaks').innerHTML='';$('wlogo').className='';$('greet').className=''}
   if(now){reset();return}
-  $('welcome').style.opacity=0;wTimers.push(setTimeout(reset,600));
+  $('welcome').style.opacity=0;wEnd=setTimeout(reset,600);
 }
 $('welcome').onclick=function(){endWelcome(false)};
+/* tela apagada: deixa só o fundo, para não piscar a tela inicial ao religar */
+function sleep(){if(!cfg.welcome)return;endWelcome(true);var w=$('welcome');w.style.display='block';w.style.opacity=1}
+function wake(){if(!wOn)endWelcome(true)}
 
 /* mapa próprio */
 var tileEls={},lastPos=null;
 function zoom(d){cfg.zoom=Math.max(12,Math.min(18,cfg.zoom+d));save();drawMap()}
+var overview=false,route=null,dest=null,offCount=0,lastCalc=0;
+function merc(lat,lon,z){var n=Math.pow(2,z)*256,la=lat*Math.PI/180;return [(lon+180)/360*n,(1-Math.log(Math.tan(la)+1/Math.cos(la))/Math.PI)/2*n]}
 function drawMap(){
   var s=lastPos,box=$('tiles'),W=box.offsetWidth,H=box.offsetHeight;
   if(!s||!W)return;
-  var z=cfg.zoom,n=Math.pow(2,z),la=s.lat*Math.PI/180;
-  var x=(s.lon+180)/360*n*256,y=(1-Math.log(Math.tan(la)+1/Math.cos(la))/Math.PI)/2*n*256;
-  var keep={};
+  var z=cfg.zoom,c;
+  if(route&&overview){
+    var a=90,b=-90,o=180,p=-180;route.points.forEach(function(q){o=Math.min(o,q[0]);p=Math.max(p,q[0]);a=Math.min(a,q[1]);b=Math.max(b,q[1])});
+    for(z=17;z>4;z--){var m=merc(b,o,z),n=merc(a,p,z);if(n[0]-m[0]<W-100&&n[1]-m[1]<H-220)break}
+    c=merc((a+b)/2,(o+p)/2,z);
+  }else c=merc(s.lat,s.lon,z);
+  var x=c[0],y=c[1],keep={};
   for(var tx=Math.floor((x-W/2)/256);tx<=Math.floor((x+W/2)/256);tx++)for(var ty=Math.floor((y-H/2)/256);ty<=Math.floor((y+H/2)/256);ty++){
     var k=z+'/'+tx+'/'+ty,im=tileEls[k];
     if(!im){im=tileEls[k]=el('img','',box);im.onerror=function(){this.style.visibility='hidden';this.failed=true};im.onload=function(){$('nomap').style.display='none'};im.src='https://tile.openstreetmap.org/'+k+'.png'}
     im.style.left=Math.round(tx*256-x+W/2)+'px';im.style.top=Math.round(ty*256-y+H/2)+'px';keep[k]=1;
   }
   for(var q in tileEls)if(!keep[q]||tileEls[q].failed){box.removeChild(tileEls[q]);delete tileEls[q]}
+  var me=merc(s.lat,s.lon,z),dx=me[0]-x,dy=me[1]-y;
+  ['me','halo'].forEach(function(id){$(id).style.left='calc(50% + '+dx+'px)';$(id).style.top='calc(50% + '+dy+'px)'});
+  var d='';
+  if(route){var step=Math.max(1,Math.floor(route.points.length/1500));
+    for(var i=0;i<route.points.length;i+=step){var pt=merc(route.points[i][1],route.points[i][0],z);d+=(d?'L':'M')+Math.round(pt[0]-x+W/2)+' '+Math.round(pt[1]-y+H/2)}
+    var end=route.points[route.points.length-1],e=merc(end[1],end[0],z);d+='L'+Math.round(e[0]-x+W/2)+' '+Math.round(e[1]-y+H/2)}
+  var sv=$('line');sv.setAttribute('width',W);sv.setAttribute('height',H);$('l1').setAttribute('d',d);$('l2').setAttribute('d',d);
+  $('rview').textContent=overview?'Seguir':'Ver rota';
 }
-function nav2(k){if(cfg[k])Car.navigate(cfg.mapApp,cfg[k]);else{go('settings');tab('media')}}
+function meters(a,b,c,d){var k=111320,x=(d-b)*k*Math.cos(a*Math.PI/180),y=(c-a)*k;return Math.sqrt(x*x+y*y)}
+function km(m){return m<1000?Math.round(m/10)*10+' m':(m/1000).toFixed(1).replace('.',',')+' km'}
+function openSearch(){$('search').style.display='flex';$('q').focus()}
+function doSearch(){var q=$('q').value.trim();if(!q)return;$('q').blur();$('results').innerHTML='<div class="dim" style="padding:14px">Buscando…</div>';pending=null;Car.search(q)}
+$('q').onkeydown=function(e){if(e.keyCode===13)doSearch()};
+var pending=null;
+function found(list){
+  if(pending){var label=pending;pending=null;if(list&&list.length){goTo(list[0],label)}else{openSearch();$('results').innerHTML='<div class="dim" style="padding:14px">Não achei o endereço de '+label+'. Confira em Ajustes.</div>'}return}
+  var box=$('results');box.innerHTML='';
+  if(!list){el('div','dim',box,'Sem internet para buscar.').style.padding='14px';return}
+  if(!list.length){el('div','dim',box,'Nada encontrado. Tente com o nome da cidade.').style.padding='14px';return}
+  list.forEach(function(p){var b=el('button','btn',box,p.name);b.style.cssText='display:block;width:100%;text-align:left;margin-bottom:8px;font-size:17px;padding:8px 14px';b.onclick=function(){goTo(p,p.name.split(',')[0])}});
+}
+function goTo(p,label){$('search').style.display='none';go('home');dest={lat:p.lat,lon:p.lon,name:label};route=null;overview=true;$('rcard').style.display='flex';$('rsum').textContent='Calculando rota…';$('rname').textContent=label;lastCalc=Date.now();Car.route(dest.lat,dest.lon)}
+function routed(r){
+  if(!dest)return;
+  if(!r){$('rsum').textContent=lastPos?'Sem internet para a rota':'Aguardando o GPS';return}
+  var total=[0];for(var i=r.points.length-2;i>=0;i--){var a=r.points[i],b=r.points[i+1];total.unshift(total[0]+meters(a[1],a[0],b[1],b[0]))}
+  r.left=total;route=r;offCount=0;if(lastPos)follow(lastPos);drawMap();
+}
+function follow(s){
+  if(!route){if(dest&&Date.now()-lastCalc>15000){lastCalc=Date.now();Car.route(dest.lat,dest.lon)}return}
+  var best=1e9,at=0;for(var i=0;i<route.points.length;i++){var m=meters(s.lat,s.lon,route.points[i][1],route.points[i][0]);if(m<best){best=m;at=i}}
+  var left=route.left[at];
+  $('rsum').textContent=km(left)+' · '+Math.max(1,Math.round(route.time*left/Math.max(1,route.dist)/60))+' min';
+  if(s.moving&&overview)overview=false;
+  if(left<40&&best<40){endRoute();return}
+  offCount=s.moving&&best>120?offCount+1:0;
+  if(offCount>6&&Date.now()-lastCalc>20000){lastCalc=Date.now();offCount=0;Car.route(dest.lat,dest.lon)}
+}
+function endRoute(){route=null;dest=null;overview=false;$('rcard').style.display='none';drawMap()}
+function openRoute(){if(dest)Car.navigate(cfg.mapApp,dest.lat+','+dest.lon)}
+function nav2(k){if(!cfg[k]){go('settings');tab('media');return}pending=k==='house'?'casa':'trabalho';Car.search(cfg[k])}
 
 function mapsWindow(){var r=$('map').getBoundingClientRect();Car.mapsWindow(r.left/innerWidth,r.top/innerHeight,r.right/innerWidth,r.bottom/innerHeight)}
 var applied='';
@@ -443,6 +526,7 @@ function fit(){
 function each(c,f){var l=document.getElementsByClassName(c);for(var i=0;i<l.length;i++)f(l[i])}
 function mmss(ms){var s=Math.floor((ms||0)/1000);return Math.floor(s/60)+':'+('0'+s%60).slice(-2)}
 var artKey=null,where=null,last={};
+var DAYS=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'],MONTHS=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 function tick(){
   var d=new Date(),h=d.getHours();if(!cfg.h24)h=h%12||12;$('clock').textContent=('0'+h).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
   var s=last=JSON.parse(Car.state());
@@ -450,6 +534,15 @@ function tick(){
   var temp=s.temp>-999?s.temp+'°C':'--',fuel=s.fuel>=0?s.fuel+'%':'--';
   $('temp').textContent=temp;$('fuel').textContent=fuel;$('fuelBar').style.width=(s.fuel>=0?s.fuel:0)+'%';
   $('obd').textContent=s.obd||'';
+  $('qTemp').textContent=s.temp>-999?s.temp+'°':'--';$('qVolt').textContent=s.volts>0?s.volts.toFixed(1)+'V':'--';$('qFuel').textContent=fuel;$('qTrip').textContent=((s.trip||0)/1000).toFixed(1);
+  $('unit').textContent=s.speed>=0?'km/h':'sem OBD';
+  $('sWifi').className=s.wifi>0?'on':'';['w1','w2','w3'].forEach(function(id,i){$(id).style.opacity=s.wifi>i?1:.3});
+  $('sBt').className=s.bt===2?'on':'';$('btd').style.display=s.bt===2?'inline':'none';
+  $('perm').style.display=s.listen?'none':'block';
+  $('idle').style.display=s.title?'none':'flex';$('now').style.display=s.title?'flex':'none';
+  $('bigclock').textContent=$('clock').textContent;$('today').textContent=DAYS[d.getDay()]+', '+d.getDate()+' de '+MONTHS[d.getMonth()];
+  var nv=s.nav;$('navcard').style.display=nv?'flex':'none';
+  if(nv){$('navtitle').textContent=nv.title;$('navtext').textContent=nv.text;$('navsub').textContent=nv.sub;$('navicon').style.display=nv.icon?'block':'none';if(nv.icon&&$('navicon').src!==nv.icon)$('navicon').src=nv.icon}
   if($('obdLive')){$('obdLive').textContent=s.obd||'--';$('obdData').textContent=(s.speed>=0?s.speed+' km/h':'--')+' · '+temp+' · '+fuel}
   each('mtitle',function(e){e.textContent=s.title||'Nada tocando'});
   each('martist',function(e){e.textContent=s.artist||''});
@@ -458,9 +551,10 @@ function tick(){
   $('pos').textContent=mmss(s.pos);$('dur').textContent=mmss(s.dur);
   each('tpos',function(e){e.textContent=mmss(s.pos)});each('tdur',function(e){e.textContent=mmss(s.dur)});
   each('player',function(e){e.classList.toggle('playing',!!s.playing)});
-  if(s.artKey!==artKey){artKey=s.artKey;each('art',function(i){i.className='art'});setTimeout(function(){var a=Car.art();each('art',function(i){if(a){i.onload=function(){this.className='art on'};i.src=a}})},600)}
+  if(s.artKey!==artKey){artKey=s.artKey;each('art',function(i){i.className='art';i.removeAttribute('src')});setTimeout(function(){var a=Car.art();each('art',function(i){if(a){i.onload=function(){this.className='art on'};i.src=a}})},400)}
   if(s.lat!==undefined){var first=!where;where=s;if(first)weather();
-    if(current==='home'){lastPos=s;drawMap()}}
+    lastPos=s;follow(s);
+    if(current==='home'&&!wOn)drawMap()}
   if(s.bearing!==undefined)$('me').style.transform='rotate('+s.bearing+'deg)';
 }
 function weather(){if(!where||!cfg.weather)return;var x=new XMLHttpRequest();x.open('GET','https://api.open-meteo.com/v1/forecast?latitude='+where.lat.toFixed(2)+'&longitude='+where.lon.toFixed(2)+'&current=temperature_2m');x.onload=function(){try{$('weather').textContent=Math.round(JSON.parse(x.responseText).current.temperature_2m)+'°C'}catch(e){}};x.send()}
