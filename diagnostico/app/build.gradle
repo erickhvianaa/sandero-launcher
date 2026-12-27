@@ -3,15 +3,15 @@ plugins {
 }
 
 android {
-    namespace 'br.com.sandero.multisense'
+    namespace 'br.com.sandero.diagnostico'
     compileSdk 34
 
     defaultConfig {
-        applicationId "br.com.sandero.multisense"
+        applicationId "br.com.sandero.diagnostico"
         minSdk 21
         targetSdk 28
         versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
-        versionName "0.4"
+        versionName "1.0"
     }
 
     signingConfigs {
