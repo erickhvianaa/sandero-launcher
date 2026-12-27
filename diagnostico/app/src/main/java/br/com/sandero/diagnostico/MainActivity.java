@@ -1,0 +1,511 @@
+package br.com.sandero.diagnostico;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.bluetooth.*;
+import android.content.*;
+import android.content.pm.*;
+import android.location.LocationManager;
+import android.net.wifi.*;
+import android.os.*;
+import android.provider.Settings;
+import android.text.InputType;
+import android.view.View;
+import android.widget.*;
+
+import java.io.*;
+import java.text.SimpleDateFormat;
+import java.util.*;
+
+/** Descobre o que a multimídia permite em Wi-Fi e Bluetooth e abre telas escondidas. */
+public class MainActivity extends Activity {
+    private static final UUID SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final StringBuilder report = new StringBuilder();
+    private LinearLayout content;
+    private TextView logView;
+    private BluetoothGatt gatt;
+    private BluetoothAdapter bt;
+    private WifiManager wifi;
+    private final Set<String> seen = new HashSet<>();
+    private LinearLayout btList;
+    private boolean onWifi;
+    private BluetoothAdapter.LeScanCallback leScan;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        bt = BluetoothAdapter.getDefaultAdapter();
+        wifi = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setPadding(12, 12, 12, 12);
+        LinearLayout menu = column();
+        menu.addView(button("Aparelho", this::device));
+        menu.addView(button("Ajustes ocultos", this::shortcuts));
+        menu.addView(button("Wi-Fi", this::wifiScreen));
+        menu.addView(button("Bluetooth / LED / OBD", this::btScreen));
+        menu.addView(button("Salvar relatório", this::save));
+        root.addView(scroll(menu), new LinearLayout.LayoutParams(0, -1, 1f));
+        content = column();
+        root.addView(scroll(content), new LinearLayout.LayoutParams(0, -1, 2.2f));
+        logView = new TextView(this);
+        logView.setTextSize(13);
+        logView.setTextIsSelectable(true);
+        logView.setPadding(12, 0, 0, 0);
+        root.addView(scroll(logView), new LinearLayout.LayoutParams(0, -1, 2f));
+        setContentView(root);
+
+        IntentFilter f = new IntentFilter(BluetoothDevice.ACTION_FOUND);
+        f.addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED);
+        f.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
+        f.addAction(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION);
+        registerReceiver(receiver, f);
+
+        if (Build.VERSION.SDK_INT >= 23) {
+            requestPermissions(new String[]{"android.permission.ACCESS_FINE_LOCATION",
+                    "android.permission.WRITE_EXTERNAL_STORAGE"}, 1);
+        }
+        device();
+    }
+
+    @Override
+    protected void onDestroy() {
+        unregisterReceiver(receiver);
+        stopScan();
+        closeGatt();
+        super.onDestroy();
+    }
+
+    // ---------- tela ----------
+
+    private LinearLayout column() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    private ScrollView scroll(View v) {
+        ScrollView s = new ScrollView(this);
+        s.addView(v);
+        return s;
+    }
+
+    private Button button(String text, Runnable action) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(16);
+        b.setMinHeight(64);
+        b.setOnClickListener(v -> {
+            try {
+                action.run();
+            } catch (Throwable e) {
+                log("Erro: " + e);
+            }
+        });
+        return b;
+    }
+
+    private void log(String s) {
+        ui.post(() -> {
+            report.append(s).append('\n');
+            logView.setText(report);
+        });
+    }
+
+    // ---------- aparelho ----------
+
+    private void device() {
+        onWifi = false;
+        content.removeAllViews();
+        log("\n== APARELHO ==");
+        log("Fabricante: " + Build.MANUFACTURER + " | Modelo: " + Build.MODEL);
+        log("Device/placa: " + Build.DEVICE + " / " + Build.BOARD + " / " + Build.HARDWARE);
+        log("Chip: " + prop("ro.board.platform"));
+        log("Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
+        log("Firmware: " + Build.DISPLAY);
+        PackageManager pm = getPackageManager();
+        log("Wi-Fi: " + yes(pm.hasSystemFeature(PackageManager.FEATURE_WIFI)));
+        log("Bluetooth no Android: " + yes(pm.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH) && bt != null));
+        log("Bluetooth LE (usado pelos LEDs): " + yes(pm.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)));
+        log("Localização ligada: " + yes(locationOn()));
+        TextView t = new TextView(this);
+        t.setTextSize(17);
+        t.setText("1. Toque em Wi-Fi e procure as redes.\n\n2. Ligue os LEDs e o OBD (chave ligada), "
+                + "feche o app de LED no celular e toque em Bluetooth.\n\n3. No fim, salve o relatório "
+                + "e mande para o Claude (ou tire foto do texto à direita).");
+        content.addView(t);
+    }
+
+    private String yes(boolean b) {
+        return b ? "sim" : "NÃO";
+    }
+
+    private String prop(String key) {
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                Runtime.getRuntime().exec(new String[]{"getprop", key}).getInputStream()))) {
+            return String.valueOf(r.readLine());
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+
+    private boolean locationOn() {
+        LocationManager m = (LocationManager) getSystemService(LOCATION_SERVICE);
+        try {
+            return m.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                    || m.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void open(Intent i) {
+        try {
+            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception e) {
+            log("Essa multimídia não deixa abrir: " + e.getClass().getSimpleName());
+            Toast.makeText(this, "Não disponível nesta multimídia", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    // ---------- atalhos ----------
+
+    private void shortcuts() {
+        onWifi = false;
+        content.removeAllViews();
+        String[][] list = {
+                {"Ajustes do Android", Settings.ACTION_SETTINGS},
+                {"Wi-Fi", Settings.ACTION_WIFI_SETTINGS},
+                {"Wi-Fi: IP e avançado", Settings.ACTION_WIFI_IP_SETTINGS},
+                {"Redes sem fio", Settings.ACTION_WIRELESS_SETTINGS},
+                {"Bluetooth", Settings.ACTION_BLUETOOTH_SETTINGS},
+                {"Localização (ligar para os LEDs)", Settings.ACTION_LOCATION_SOURCE_SETTINGS},
+                {"Aplicativos e permissões", Settings.ACTION_APPLICATION_SETTINGS},
+                {"Sobre o aparelho", Settings.ACTION_DEVICE_INFO_SETTINGS},
+                {"Opções do desenvolvedor", Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS},
+        };
+        for (String[] s : list) content.addView(button(s[0], () -> open(new Intent(s[1]))));
+        content.addView(button("Procurar telas escondidas", this::hidden));
+    }
+
+    private void hidden() {
+        onWifi = false;
+        content.removeAllViews();
+        TextView warn = new TextView(this);
+        warn.setText("Telas do fabricante. Só olhe: não mude nada em menus de fábrica ou MCU.");
+        content.addView(warn);
+        log("\n== TELAS ENCONTRADAS ==");
+        String[] keys = {"setting", "wifi", "wlan", "bluetooth", ".bt", "factory", "engineer", "carinfo", "mcu"};
+        PackageManager pm = getPackageManager();
+        int n = 0;
+        for (PackageInfo p : pm.getInstalledPackages(0)) {
+            ActivityInfo[] acts;
+            try {
+                acts = pm.getPackageInfo(p.packageName, PackageManager.GET_ACTIVITIES).activities;
+            } catch (Exception e) {
+                continue;
+            }
+            if (acts == null || (p.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) == 0) continue;
+            for (ActivityInfo a : acts) {
+                if (!a.exported || !a.enabled || a.permission != null) continue;
+                String name = a.name.toLowerCase(Locale.US);
+                for (String k : keys) {
+                    if (name.contains(k)) {
+                        String shortName = a.name.substring(a.name.lastIndexOf('.') + 1);
+                        content.addView(button(shortName + "\n" + p.packageName,
+                                () -> open(new Intent().setClassName(a.packageName, a.name))));
+                        log(p.packageName + " / " + a.name);
+                        n++;
+                        break;
+                    }
+                }
+            }
+        }
+        log(n + " telas");
+    }
+
+    // ---------- Wi-Fi ----------
+
+    private void wifiScreen() {
+        onWifi = true;
+        btList = null;
+        content.removeAllViews();
+        content.addView(button("Procurar redes", this::wifiScan));
+        content.addView(button("Abrir Wi-Fi do Android", () -> open(new Intent(Settings.ACTION_WIFI_SETTINGS))));
+        content.addView(button("Ligar localização", () -> open(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))));
+        wifiScan();
+    }
+
+    private void wifiScan() {
+        if (wifi == null) {
+            log("Sem Wi-Fi no Android");
+            return;
+        }
+        if (!wifi.isWifiEnabled()) log("Ligando Wi-Fi: " + yes(wifi.setWifiEnabled(true)));
+        if (!locationOn()) log("ATENÇÃO: ligue a localização, senão a lista vem vazia.");
+        log("\n== WI-FI ==");
+        if (Build.VERSION.SDK_INT >= 21) log("Aceita 5 GHz: " + yes(wifi.is5GHzBandSupported()));
+        log("Procurando redes...");
+        log("Pedido de busca aceito: " + yes(wifi.startScan()));
+    }
+
+    private void wifiResults() {
+        List<ScanResult> list = wifi.getScanResults();
+        int n24 = 0, n5 = 0;
+        content.removeAllViews();
+        content.addView(button("Procurar de novo", this::wifiScan));
+        for (ScanResult r : list) {
+            boolean five = r.frequency > 4000;
+            if (five) n5++;
+            else n24++;
+            String label = (r.SSID.length() == 0 ? "(oculta)" : r.SSID) + "  •  "
+                    + (five ? "5 GHz" : "2,4 GHz") + "  •  " + r.level + " dBm";
+            log(label + " (" + r.frequency + " MHz)");
+            content.addView(button(label, () -> askPassword(r)));
+        }
+        log("Total: " + n24 + " em 2,4 GHz e " + n5 + " em 5 GHz");
+    }
+
+    private void askPassword(ScanResult r) {
+        EditText e = new EditText(this);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        e.setHint("Senha (vazio se for rede aberta)");
+        new AlertDialog.Builder(this).setTitle(r.SSID).setView(e)
+                .setPositiveButton("Conectar", (d, w) -> connectWifi(r.SSID, e.getText().toString()))
+                .setNegativeButton("Cancelar", null).show();
+    }
+
+    private void connectWifi(String ssid, String pass) {
+        WifiConfiguration c = new WifiConfiguration();
+        c.SSID = "\"" + ssid + "\"";
+        if (pass.length() == 0) c.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE);
+        else c.preSharedKey = "\"" + pass + "\"";
+        int id = wifi.addNetwork(c);
+        if (id < 0) {
+            log("O Android recusou salvar a rede (se ela já existe, conecte pela tela de Wi-Fi).");
+            return;
+        }
+        wifi.disconnect();
+        log("Conectando em " + ssid + ": " + yes(wifi.enableNetwork(id, true)));
+        wifi.reconnect();
+        ui.postDelayed(() -> log("Situação: " + wifi.getConnectionInfo().getSupplicantState()
+                + " " + wifi.getConnectionInfo().getSSID()), 8000);
+    }
+
+    // ---------- Bluetooth ----------
+
+    private void btScreen() {
+        onWifi = false;
+        content.removeAllViews();
+        content.addView(button("Procurar aparelhos", this::btScan));
+        content.addView(button("Abrir Bluetooth do Android", () -> open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS))));
+        content.addView(button("Ligar localização", () -> open(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))));
+        btList = column();
+        content.addView(btList);
+        btScan();
+    }
+
+    private void btScan() {
+        log("\n== BLUETOOTH ==");
+        if (bt == null) {
+            log("O Android desta multimídia NÃO tem Bluetooth. O que conecta o celular é um módulo separado.");
+            return;
+        }
+        if (!bt.isEnabled()) {
+            log("Bluetooth do Android desligado. Pedido para ligar: " + yes(bt.enable()));
+            log("Se disse sim, espere uns segundos e toque em Procurar. Se não ligar, anote isso.");
+            return;
+        }
+        log("Nome: " + bt.getName() + " | endereço: " + bt.getAddress());
+        stopScan();
+        seen.clear();
+        btList.removeAllViews();
+        for (BluetoothDevice d : bt.getBondedDevices()) add(d, "pareado");
+        if (!locationOn()) log("ATENÇÃO: ligue a localização. Sem ela os LEDs não aparecem.");
+        log("Busca comum: " + yes(bt.startDiscovery()));
+        // A busca de baixa energia (LEDs) começa depois da comum, para uma não atrapalhar a outra.
+        ui.postDelayed(startLeTask, 13000);
+    }
+
+    private final Runnable startLeTask = this::startLe;
+    private final Runnable endLeTask = () -> {
+        stopScan();
+        log("Busca terminada: " + seen.size() + " aparelhos");
+    };
+
+    private void startLe() {
+        if (bt == null || !bt.isEnabled()) return;
+        bt.cancelDiscovery();
+        leScan = (d, rssi, data) -> ui.post(() -> add(d, "LE " + rssi + " dBm"));
+        log("Busca LE (LEDs): " + yes(bt.startLeScan(leScan)));
+        ui.postDelayed(endLeTask, 12000);
+    }
+
+    private void stopScan() {
+        ui.removeCallbacks(startLeTask);
+        ui.removeCallbacks(endLeTask);
+        try {
+            if (bt != null && leScan != null) bt.stopLeScan(leScan);
+        } catch (Exception ignored) {
+        }
+        leScan = null;
+    }
+
+    private void add(BluetoothDevice d, String how) {
+        if (btList == null || !seen.add(d.getAddress())) return;
+        int type = d.getType();
+        String kind = type == 1 ? "clássico" : type == 2 ? "LE" : type == 3 ? "duplo" : "?";
+        String label = (d.getName() == null ? "(sem nome)" : d.getName()) + "\n" + d.getAddress() + " • " + kind + " • " + how;
+        log(label.replace('\n', ' '));
+        btList.addView(button(label, () -> new AlertDialog.Builder(this).setTitle(label)
+                .setItems(new String[]{"Testar como LED", "Testar como OBD", "Parear"}, (x, i) -> {
+                    stopScan();
+                    bt.cancelDiscovery();
+                    if (i == 0) led(d);
+                    else if (i == 1) obd(d);
+                    else log("Pedido de pareamento: " + yes(d.createBond()) + " (PIN comum: 1234 ou 0000)");
+                }).show()));
+    }
+
+    private void obd(BluetoothDevice d) {
+        log("\n== TESTE OBD: " + d.getName() + " ==");
+        new Thread(() -> {
+            try (BluetoothSocket s = d.createRfcommSocketToServiceRecord(SPP)) {
+                s.connect();
+                log("Conectou. Enviando ATZ...");
+                s.getOutputStream().write("ATZ\r".getBytes("US-ASCII"));
+                StringBuilder sb = new StringBuilder();
+                long end = System.currentTimeMillis() + 4000;
+                while (System.currentTimeMillis() < end) {
+                    if (s.getInputStream().available() > 0) {
+                        int c = s.getInputStream().read();
+                        if (c == '>') break;
+                        sb.append((char) c);
+                    } else Thread.sleep(20);
+                }
+                log("Resposta: " + (sb.length() == 0 ? "nenhuma" : sb.toString().trim()));
+            } catch (Throwable e) {
+                log("Falhou: " + e.getMessage());
+            }
+        }).start();
+    }
+
+    private void closeGatt() {
+        if (gatt != null) {
+            gatt.disconnect();
+            gatt.close();
+            gatt = null;
+        }
+    }
+
+    private void led(BluetoothDevice d) {
+        closeGatt();
+        log("\n== TESTE LED: " + d.getName() + " ==");
+        log("Conectando...");
+        BluetoothGattCallback cb = new BluetoothGattCallback() {
+            @Override
+            public void onConnectionStateChange(BluetoothGatt g, int status, int state) {
+                log("Conexão: status " + status + ", " + (state == BluetoothProfile.STATE_CONNECTED ? "conectado" : "desconectado"));
+                if (state == BluetoothProfile.STATE_CONNECTED) g.discoverServices();
+            }
+
+            @Override
+            public void onServicesDiscovered(BluetoothGatt g, int status) {
+                for (BluetoothGattService s : g.getServices()) {
+                    log("Serviço " + s.getUuid());
+                    for (BluetoothGattCharacteristic c : s.getCharacteristics())
+                        log("   canal " + c.getUuid() + " (prop " + c.getProperties() + ")");
+                }
+                ui.post(() -> colors(g));
+            }
+        };
+        gatt = Build.VERSION.SDK_INT >= 23
+                ? d.connectGatt(this, false, cb, BluetoothDevice.TRANSPORT_LE)
+                : d.connectGatt(this, false, cb);
+    }
+
+    private BluetoothGattCharacteristic find(BluetoothGatt g, String shortId) {
+        for (BluetoothGattService s : g.getServices())
+            for (BluetoothGattCharacteristic c : s.getCharacteristics())
+                if (c.getUuid().toString().startsWith("0000" + shortId)) return c;
+        return null;
+    }
+
+    /** Testa os dois protocolos mais comuns de fita RGB: canal fff3 (ELK/Lotus) e ffd9 (Triones). */
+    private void colors(BluetoothGatt g) {
+        BluetoothGattCharacteristic elk = find(g, "fff3"), tri = find(g, "ffd9");
+        if (elk == null && tri == null) {
+            log("Protocolo de LED não reconhecido. Mande o relatório com os canais acima.");
+            return;
+        }
+        log("Protocolo reconhecido: " + (elk != null ? "ELK / Lotus Lantern" : "Triones"));
+        content.removeAllViews();
+        btList = null;
+        content.addView(button("Vermelho", () -> color(g, elk, tri, 255, 0, 0)));
+        content.addView(button("Verde", () -> color(g, elk, tri, 0, 255, 0)));
+        content.addView(button("Azul", () -> color(g, elk, tri, 0, 0, 255)));
+        content.addView(button("Branco", () -> color(g, elk, tri, 255, 255, 255)));
+        content.addView(button("Desconectar", () -> {
+            closeGatt();
+            btScreen();
+        }));
+    }
+
+    private void color(BluetoothGatt g, BluetoothGattCharacteristic elk, BluetoothGattCharacteristic tri, int r, int gr, int b) {
+        BluetoothGattCharacteristic c = elk != null ? elk : tri;
+        byte[] data = elk != null
+                ? new byte[]{0x7e, 0x00, 0x05, 0x03, (byte) r, (byte) gr, (byte) b, 0x00, (byte) 0xef}
+                : new byte[]{0x56, (byte) r, (byte) gr, (byte) b, 0x00, (byte) 0xf0, (byte) 0xaa};
+        c.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
+        c.setValue(data);
+        log("Cor enviada: " + yes(g.writeCharacteristic(c)) + " (olhe se a luz mudou)");
+    }
+
+    private final BroadcastReceiver receiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            try {
+                String a = String.valueOf(i.getAction());
+                BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                if (a.equals(BluetoothDevice.ACTION_FOUND)) add(d, "encontrado");
+                else if (a.equals(BluetoothDevice.ACTION_BOND_STATE_CHANGED))
+                    log("Pareamento " + d.getName() + ": " + (d.getBondState() == 12 ? "feito" : d.getBondState() == 11 ? "em andamento" : "não pareado"));
+                else if (a.equals(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION) && onWifi)
+                    wifiResults();
+            } catch (Throwable e) {
+                log("Erro: " + e);
+            }
+        }
+    };
+
+    // ---------- relatório ----------
+
+    private void save() {
+        String name = "diagnostico-" + new SimpleDateFormat("HHmm", Locale.US).format(new Date()) + ".txt";
+        File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        try {
+            dir.mkdirs();
+            write(new File(dir, name));
+        } catch (Exception e) {
+            dir = getExternalFilesDir(null);
+            try {
+                write(new File(dir, name));
+            } catch (Exception e2) {
+                log("Não consegui salvar: " + e2.getMessage() + ". Tire fotos do texto.");
+                return;
+            }
+        }
+        log("Salvo em " + new File(dir, name));
+        open(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, report.toString()), "Enviar relatório"));
+    }
+
+    private void write(File f) throws IOException {
+        try (FileOutputStream o = new FileOutputStream(f)) {
+            o.write(report.toString().getBytes("UTF-8"));
+        }
+    }
+}
