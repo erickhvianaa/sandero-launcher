@@ -582,7 +582,7 @@ public class MainActivity extends Activity {
     // ---------- LED do painel ----------
 
     private static final String CONSOLE = "C0:00:00:00:00:F1", PANEL = "C0:00:00:23:10:55";
-    private static final String[] PANEL_WAYS = {"gravação direta", "só o serviço do LED", "direta com Bluetooth reiniciado"};
+    private static final String[] PANEL_WAYS = {"gravação direta", "direta com Bluetooth reiniciado"};
     private int panelRun, panelTry, handle;
 
     private void panelStart() {
@@ -606,7 +606,7 @@ public class MainActivity extends Activity {
                 + "Se ele mudar, toque no botão abaixo na hora.");
         content.addView(t);
         content.addView(button("O painel mudou! Parar", () -> {
-            log("PAINEL MUDOU na tentativa " + panelTry + ", modo " + PANEL_WAYS[(Math.max(panelTry, 1) - 1) % 3]);
+            log("PAINEL MUDOU na tentativa " + panelTry + ", modo " + PANEL_WAYS[(Math.max(panelTry, 1) - 1) % 2]);
             panelRun++;
             closeGatt();
         }));
@@ -689,14 +689,14 @@ public class MainActivity extends Activity {
     /** Passo 2: tenta o painel, alternando as três formas. */
     private void panelTry(int run) {
         closeGatt();
-        if (panelTry >= 18) {
-            log("Fim: 18 tentativas no painel. Salve o relatório.");
+        if (panelTry >= 12) {
+            log("Fim: 12 tentativas no painel. Salve o relatório.");
             return;
         }
-        int way = panelTry % 3;
+        int way = panelTry % 2;
         panelTry++;
-        log("Painel, tentativa " + panelTry + " de 18: " + PANEL_WAYS[way]);
-        if (way == 2) {
+        log("Painel, tentativa " + panelTry + " de 12: " + PANEL_WAYS[way]);
+        if (way == 1) {
             bt.disable();
             later(run, () -> bt.enable(), 2500);
             later(run, () -> panelConnect(run, way), 8000);
@@ -721,15 +721,7 @@ public class MainActivity extends Activity {
                     boolean on = state == BluetoothProfile.STATE_CONNECTED;
                     log("   " + (on ? "conectado" : "desconectado") + ", status " + status);
                     if (!on) next.run();
-                    else if (way == 1) {
-                        try {
-                            g.getClass().getMethod("discoverServiceByUuid", UUID.class)
-                                    .invoke(g, UUID.fromString("0000ffe0-0000-1000-8000-00805f9b34fb"));
-                        } catch (Exception e) {
-                            log("   leitura parcial indisponível: " + e.getClass().getSimpleName());
-                            g.discoverServices();
-                        }
-                    } else if (handle > 0) {
+                    else if (handle > 0) {
                         direct(run, g);
                     } else {
                         g.discoverServices();
@@ -763,7 +755,6 @@ public class MainActivity extends Activity {
     }
 
     /** Grava no canal sem esperar a leitura, que é onde o painel cai. */
-    @SuppressWarnings("unchecked")
     private void direct(int run, BluetoothGatt g) {
         try {
             BluetoothGattService sv = new BluetoothGattService(
@@ -773,9 +764,6 @@ public class MainActivity extends Activity {
             sv.addCharacteristic(c);
             setField(c, "mInstance", handle);
             setField(sv, "mDevice", g.getDevice());
-            java.lang.reflect.Field f = BluetoothGatt.class.getDeclaredField("mServices");
-            f.setAccessible(true);
-            ((List<BluetoothGattService>) f.get(g)).add(sv);
             Calendar now = Calendar.getInstance();
             int day = now.get(Calendar.DAY_OF_WEEK);
             int week = day == Calendar.SUNDAY ? 7 : day - 1;
@@ -787,7 +775,21 @@ public class MainActivity extends Activity {
                     bytes(0x7b, 0xff, 0x07, 0, 255, 0, 0x00, 0xff, 0xbf),
                     bytes(0x7e, 0xff, 0x05, 0x03, 0, 0, 255, 0xff, 0xef),
                     bytes(0x7b, 0xff, 0x07, 0, 0, 255, 0x00, 0xff, 0xbf)};
-            for (int i = 0; i < frames.length; i++) send(g, c, frames[i], 100 + i * 350);
+            final long start = SystemClock.elapsedRealtime();
+            c.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
+            for (int i = 0; i < frames.length; i++) {
+                final int n = i;
+                later(run, () -> {
+                    if (g != gatt) return;
+                    try {
+                        setField(g, "mDeviceBusy", Boolean.FALSE);
+                    } catch (Exception ignored) {
+                    }
+                    c.setValue(frames[n]);
+                    log("   comando " + (n + 1) + " aos " + (SystemClock.elapsedRealtime() - start) + " ms: "
+                            + (g.writeCharacteristic(c) ? "enviado" : "recusado"));
+                }, i * 150);
+            }
         } catch (Exception e) {
             log("   gravação direta indisponível: " + e);
             g.discoverServices();
