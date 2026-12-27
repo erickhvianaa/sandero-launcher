@@ -250,7 +250,20 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 21) log("Aceita 5 GHz: " + yes(wifi.is5GHzBandSupported()));
         log("Procurando redes...");
         log("Pedido de busca aceito: " + yes(wifi.startScan()));
+        log("Aguarde 8 segundos...");
+        ui.removeCallbacks(wifiTask);
+        ui.postDelayed(wifiTask, 8000);
     }
+
+    private final Runnable wifiTask = () -> {
+        if (onWifi) {
+            try {
+                wifiResults();
+            } catch (Throwable e) {
+                log("Erro ao ler redes: " + e);
+            }
+        }
+    };
 
     private void wifiResults() {
         List<ScanResult> list = wifi.getScanResults();
@@ -325,22 +338,21 @@ public class MainActivity extends Activity {
         btList.removeAllViews();
         for (BluetoothDevice d : bt.getBondedDevices()) add(d, "pareado");
         if (!locationOn()) log("ATENÇÃO: ligue a localização. Sem ela os LEDs não aparecem.");
-        log("Busca comum: " + yes(bt.startDiscovery()));
-        // A busca de baixa energia (LEDs) começa depois da comum, para uma não atrapalhar a outra.
-        ui.postDelayed(startLeTask, 13000);
+        bt.cancelDiscovery();
+        startLe();
     }
 
     private final Runnable startLeTask = this::startLe;
     private final Runnable endLeTask = () -> {
         stopScan();
-        log("Busca terminada: " + seen.size() + " aparelhos");
+        log("Busca de LEDs terminada. Procurando os outros aparelhos...");
+        log("Busca comum: " + yes(bt.startDiscovery()));
     };
 
     private void startLe() {
         if (bt == null || !bt.isEnabled()) return;
-        bt.cancelDiscovery();
         leScan = (d, rssi, data) -> ui.post(() -> add(d, "LE " + rssi + " dBm"));
-        log("Busca LE (LEDs): " + yes(bt.startLeScan(leScan)));
+        log("Busca de LEDs (12 segundos, aguarde): " + yes(bt.startLeScan(leScan)));
         ui.postDelayed(endLeTask, 12000);
     }
 
@@ -373,23 +385,39 @@ public class MainActivity extends Activity {
     private void obd(BluetoothDevice d) {
         log("\n== TESTE OBD: " + d.getName() + " ==");
         new Thread(() -> {
-            try (BluetoothSocket s = d.createRfcommSocketToServiceRecord(SPP)) {
-                s.connect();
-                log("Conectou. Enviando ATZ...");
-                s.getOutputStream().write("ATZ\r".getBytes("US-ASCII"));
-                StringBuilder sb = new StringBuilder();
-                long end = System.currentTimeMillis() + 4000;
-                while (System.currentTimeMillis() < end) {
-                    if (s.getInputStream().available() > 0) {
-                        int c = s.getInputStream().read();
-                        if (c == '>') break;
-                        sb.append((char) c);
-                    } else Thread.sleep(20);
+            String[] ways = {"normal", "sem criptografia", "canal 1"};
+            for (int w = 0; w < ways.length; w++) {
+                BluetoothSocket s = null;
+                try {
+                    log("Tentativa " + ways[w] + "...");
+                    if (w == 0) s = d.createRfcommSocketToServiceRecord(SPP);
+                    else if (w == 1) s = d.createInsecureRfcommSocketToServiceRecord(SPP);
+                    else s = (BluetoothSocket) d.getClass().getMethod("createRfcommSocket", int.class).invoke(d, 1);
+                    s.connect();
+                    log("Conectou. Enviando ATZ...");
+                    s.getOutputStream().write("ATZ\r".getBytes("US-ASCII"));
+                    StringBuilder sb = new StringBuilder();
+                    long end = System.currentTimeMillis() + 4000;
+                    while (System.currentTimeMillis() < end) {
+                        if (s.getInputStream().available() > 0) {
+                            int c = s.getInputStream().read();
+                            if (c == '>') break;
+                            sb.append((char) c);
+                        } else Thread.sleep(20);
+                    }
+                    log("Resposta: " + (sb.length() == 0 ? "nenhuma" : sb.toString().trim()));
+                    return;
+                } catch (Throwable e) {
+                    log("Falhou: " + e.getMessage());
+                } finally {
+                    try {
+                        if (s != null) s.close();
+                        Thread.sleep(1500);
+                    } catch (Exception ignored) {
+                    }
                 }
-                log("Resposta: " + (sb.length() == 0 ? "nenhuma" : sb.toString().trim()));
-            } catch (Throwable e) {
-                log("Falhou: " + e.getMessage());
             }
+            log("Nenhuma forma conectou ao OBD.");
         }).start();
     }
 
@@ -471,6 +499,7 @@ public class MainActivity extends Activity {
                 String a = String.valueOf(i.getAction());
                 BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
                 if (a.equals(BluetoothDevice.ACTION_FOUND)) add(d, "encontrado");
+                else if (a.equals(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)) log("Busca terminada: " + seen.size() + " aparelhos");
                 else if (a.equals(BluetoothDevice.ACTION_BOND_STATE_CHANGED))
                     log("Pareamento " + d.getName() + ": " + (d.getBondState() == 12 ? "feito" : d.getBondState() == 11 ? "em andamento" : "não pareado"));
                 else if (a.equals(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION) && onWifi)
