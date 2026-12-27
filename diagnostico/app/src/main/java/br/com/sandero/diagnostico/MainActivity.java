@@ -114,6 +114,10 @@ public class MainActivity extends Activity {
         ui.post(() -> {
             report.append(s).append('\n');
             logView.setText(report);
+            if (logView.getParent() instanceof ScrollView) {
+                ScrollView sc = (ScrollView) logView.getParent();
+                sc.post(() -> sc.scrollTo(0, logView.getBottom()));
+            }
         });
     }
 
@@ -583,7 +587,8 @@ public class MainActivity extends Activity {
 
     private static final String CONSOLE = "C0:00:00:00:00:F1", PANEL = "C0:00:00:23:10:55";
     private static final String[] PANEL_WAYS = {"varredura de canais", "varredura de canais"};
-    private int panelRun, panelTry, handle, sweep;
+    private int panelRun, panelTry, handle, sweep, retried;
+    private boolean refused;
     private BluetoothGattCharacteristic blind;
 
     private void panelStart() {
@@ -600,12 +605,13 @@ public class MainActivity extends Activity {
         panelTry = 0;
         handle = -1;
         sweep = 2;
+        retried = 0;
         blind = null;
         content.removeAllViews();
         btList = null;
         TextView t = new TextView(this);
         t.setTextSize(17);
-        t.setText("Olhe o LED do PAINEL. O teste roda sozinho por uns 3 minutos e tenta acender cores nele.\n\n"
+        t.setText("Olhe o LED do PAINEL. O teste roda sozinho por alguns minutos e tenta deixar o painel VERDE.\n\n"
                 + "Se ele mudar, toque no botão abaixo na hora.");
         content.addView(t);
         content.addView(button("O painel mudou! Parar", this::found));
@@ -785,9 +791,17 @@ public class MainActivity extends Activity {
             return;
         }
         log("   canal " + sweep);
-        paint(g, sweep, 255, 0, 0);
+        refused = false;
+        paint(g, sweep, 0, 255, 0);
         later(run, () -> {
             if (g != gatt) return;
+            if (refused && retried != sweep) {
+                retried = sweep;
+                log("   recusou; reconectando para repetir o canal " + sweep);
+                closeGatt();
+                later(run, () -> panelTry(run), 2000);
+                return;
+            }
             sweep++;
             step(run, g);
         }, 800);
@@ -816,7 +830,7 @@ public class MainActivity extends Activity {
                 }
                 c.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
                 c.setValue(data);
-                if (!g.writeCharacteristic(c)) log("   recusado no canal " + channel);
+                if (!g.writeCharacteristic(c)) refused = true;
             }, i * 130);
         }
     }
