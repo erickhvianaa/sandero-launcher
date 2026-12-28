@@ -586,7 +586,7 @@ public class MainActivity extends Activity {
     // ---------- LED do painel ----------
 
     private static final String CONSOLE = "C0:00:00:00:00:F1", PANEL = "C0:00:00:23:10:55";
-    private static final String[] PANEL_WAYS = {"varredura de canais", "varredura de canais"};
+    private static final String[] PANEL_WAYS = {"esperar 3 s e ler", "esperar 8 s e ler", "conexão automática"};
     private int panelRun, panelTry, handle, sweep, retried;
     private boolean refused;
     private BluetoothGattCharacteristic blind;
@@ -694,13 +694,13 @@ public class MainActivity extends Activity {
     /** Passo 2: tenta o painel, alternando as três formas. */
     private void panelTry(int run) {
         closeGatt();
-        if (panelTry >= 12) {
-            log("Fim: 12 tentativas no painel. Salve o relatório.");
+        if (panelTry >= 15) {
+            log("Fim: 15 tentativas no painel. Salve o relatório.");
             return;
         }
-        int way = panelTry % 2;
+        int way = panelTry % 3;
         panelTry++;
-        log("Painel, tentativa " + panelTry + " de 12: " + PANEL_WAYS[way]);
+        log("Painel, tentativa " + panelTry + " de 15: " + PANEL_WAYS[way]);
         if (panelTry % 4 == 0) {
             bt.disable();
             later(run, () -> bt.enable(), 2500);
@@ -718,7 +718,7 @@ public class MainActivity extends Activity {
             closeGatt();
             later(run, () -> panelTry(run), 2000);
         };
-        gatt = open(PANEL, new BluetoothGattCallback() {
+        gatt = openPanel(way == 2, new BluetoothGattCallback() {
             @Override
             public void onConnectionStateChange(BluetoothGatt g, int status, int state) {
                 later(run, () -> {
@@ -726,10 +726,11 @@ public class MainActivity extends Activity {
                     boolean on = state == BluetoothProfile.STATE_CONNECTED;
                     log("   " + (on ? "conectado" : "desconectado") + ", status " + status);
                     if (!on) next.run();
-                    else if (handle > 0) {
-                        direct(run, g);
-                    } else {
-                        g.discoverServices();
+                    else {
+                        // não mexe na ligação logo de cara: espera assentar
+                        later(run, () -> {
+                            if (g == gatt && !done[0]) log("   lendo canais: " + g.discoverServices());
+                        }, way == 1 ? 8000 : 3000);
                     }
                 }, 0);
             }
@@ -741,7 +742,11 @@ public class MainActivity extends Activity {
                     done[0] = true;
                     log("CANAIS DO PAINEL LIDOS, modo " + PANEL_WAYS[way]);
                     panelRun++;
-                    colors(g, "LEDCAR-01-5510");
+                    blind = find(g, "ffe1");
+                    int[] ch = {blind.getInstanceId()};
+                    log("Canal de cores do painel: " + ch[0]);
+                    paint(g, ch[0], 0, 255, 0);
+                    confirm(g, ch);
                 }, 0);
             }
 
@@ -755,10 +760,17 @@ public class MainActivity extends Activity {
             BluetoothManager m = (BluetoothManager) getSystemService(BLUETOOTH_SERVICE);
             if (gatt == mine && m.getConnectionState(mine.getDevice(), BluetoothProfile.GATT) != BluetoothProfile.STATE_CONNECTED)
                 next.run();
-        }, 12000);
+        }, way == 2 ? 25000 : 12000);
         later(run, () -> {
             if (gatt == mine) next.run();
-        }, 40000);
+        }, 45000);
+    }
+
+    private BluetoothGatt openPanel(boolean auto, BluetoothGattCallback cb) {
+        BluetoothDevice d = bt.getRemoteDevice(PANEL);
+        return Build.VERSION.SDK_INT >= 23
+                ? d.connectGatt(this, auto, cb, BluetoothDevice.TRANSPORT_LE)
+                : d.connectGatt(this, auto, cb);
     }
 
     private static void setField(Object o, String name, Object value) throws Exception {
