@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
         menu.addView(button("Ajustes ocultos", this::shortcuts));
         menu.addView(button("Wi-Fi", this::wifiScreen));
         menu.addView(button("Bluetooth / LED / OBD", this::btScreen));
-        menu.addView(button("Descobrir LED do painel", this::panelStart));
+        menu.addView(button("Descobrir LED do painel", this::v2Start));
         menu.addView(button("Salvar relatório", this::save));
         root.addView(scroll(menu), new LinearLayout.LayoutParams(0, -1, 1f));
         content = column();
@@ -812,6 +812,176 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             log("   gravação direta indisponível: " + e);
         }
+    }
+
+    // ---- 2.2: grava sem ler os canais; primeiro prova no console, depois varre o painel numa ligação só ----
+    private static final String CONSOLE = "C0:00:00:00:00:F1";
+    private int ch, drops, run2;
+    private boolean onConsole;
+    private BluetoothGattCharacteristic raw;
+
+    private void v2Start() {
+        stopScan();
+        if (nextTry != null) ui.removeCallbacks(nextTry);
+        closeGatt();
+        if (bt == null || !bt.isEnabled()) {
+            log("Ligue o Bluetooth e toque de novo.");
+            return;
+        }
+        bt.cancelDiscovery();
+        run2 = ++panelRun;
+        log("\n== 2.2: PASSO 1, console sem ler canais ==");
+        onConsole = true;
+        ch = 3;
+        drops = 0;
+        content.removeAllViews();
+        btList = null;
+        content.addView(v2Text("Olhe o LED do CONSOLE. Em alguns segundos ele deve ficar VERDE."));
+        content.addView(button("Console ficou VERDE → testar o painel", this::v2Panel));
+        content.addView(button("Console NÃO mudou (tentar de novo)", () -> {
+            log("Console não mudou.");
+            v2Start();
+        }));
+        v2Connect(run2);
+    }
+
+    private TextView v2Text(String s) {
+        TextView t = new TextView(this);
+        t.setTextSize(20);
+        t.setText(s);
+        return t;
+    }
+
+    private void v2Panel() {
+        closeGatt();
+        run2 = ++panelRun;
+        log("Console ficou verde: o envio direto funciona.\n== PASSO 2, painel, canais 1 a 80 ==");
+        onConsole = false;
+        ch = 1;
+        drops = 0;
+        content.removeAllViews();
+        TextView t = v2Text("Olhe o LED do PAINEL. Quando ele mudar, toque no botão na hora.");
+        content.addView(t);
+        content.addView(button("O PAINEL MUDOU", this::v2Found));
+        ui.postDelayed(() -> v2Connect(run2), 2000);
+    }
+
+    private void v2Connect(int run) {
+        if (run != panelRun) return;
+        closeGatt();
+        BluetoothDevice d = bt.getRemoteDevice(onConsole ? CONSOLE : PANEL);
+        BluetoothGattCallback cb = new BluetoothGattCallback() {
+            @Override
+            public void onConnectionStateChange(BluetoothGatt g, int status, int state) {
+                ui.post(() -> {
+                    if (g != gatt || run != panelRun) return;
+                    if (state == BluetoothProfile.STATE_CONNECTED) {
+                        log("   conectado");
+                        if (v2Prepare(g)) v2Tick(run, g);
+                    } else {
+                        log("   caiu no canal " + ch + " (status " + status + ")");
+                        v2Retry(run);
+                    }
+                });
+            }
+        };
+        gatt = Build.VERSION.SDK_INT >= 23 ? d.connectGatt(this, false, cb, BluetoothDevice.TRANSPORT_LE)
+                : d.connectGatt(this, false, cb);
+    }
+
+    private void v2Retry(int run) {
+        closeGatt();
+        if (++drops > 60) {
+            log("Muitas quedas; parei no canal " + ch + ". Salve o relatório.");
+            return;
+        }
+        if (!onConsole && ch > 1) ch--;
+        ui.postDelayed(() -> v2Connect(run), 1500);
+    }
+
+    private boolean v2Prepare(BluetoothGatt g) {
+        try {
+            BluetoothGattService sv = new BluetoothGattService(
+                    UUID.fromString("0000ffe0-0000-1000-8000-00805f9b34fb"), BluetoothGattService.SERVICE_TYPE_PRIMARY);
+            raw = new BluetoothGattCharacteristic(
+                    UUID.fromString("0000ffe1-0000-1000-8000-00805f9b34fb"), 22, BluetoothGattCharacteristic.PERMISSION_WRITE);
+            sv.addCharacteristic(raw);
+            setField(sv, "mDevice", g.getDevice());
+            return true;
+        } catch (Exception e) {
+            log("Gravação direta indisponível: " + e);
+            return false;
+        }
+    }
+
+    private boolean v2Write(BluetoothGatt g, byte[] data) {
+        if (g != gatt) return false;
+        try {
+            setField(raw, "mInstance", ch);
+            setField(g, "mDeviceBusy", Boolean.FALSE);
+            raw.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
+            raw.setValue(data);
+            return g.writeCharacteristic(raw);
+        } catch (Exception e) {
+            log("   erro: " + e);
+            return false;
+        }
+    }
+
+    private void v2Color(BluetoothGatt g, int r, int gr, int b) {
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        int day = now.get(java.util.Calendar.DAY_OF_WEEK);
+        int week = day == java.util.Calendar.SUNDAY ? 7 : day - 1;
+        byte[][] f = {
+                bytes(0x2a, 0x02, 0xa1, 0x23, 0x45, 0x67, (week << 5) | now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE), 0xaf),
+                onConsole ? bytes(0x7e, 0xff, 0x04, 0x01, 0x00, 0xff, 0xff, 0x00, 0xef)
+                        : bytes(0x7b, 0xff, 0x04, 0x01, 0xff, 0xff, 0xff, 0xff, 0xbf),
+                onConsole ? bytes(0x7e, 0xff, 0x01, 100, 0x00, 0xff, 0xff, 0xff, 0xef)
+                        : bytes(0x7b, 0xff, 0x01, 0x20, 0x64, 0x00, 0xff, 0xff, 0xbf),
+                onConsole ? bytes(0x7e, 0xff, 0x05, 0x03, r, gr, b, 0xff, 0xef)
+                        : bytes(0x7b, 0x01, 0x0e, 0xfd, r, gr, b, 0x01, 0xbf)};
+        for (int i = 0; i < f.length; i++) {
+            final byte[] data = f[i];
+            ui.postDelayed(() -> v2Write(g, data), i * 120);
+        }
+    }
+
+    private void v2Tick(int run, BluetoothGatt g) {
+        if (run != panelRun || g != gatt) return;
+        if (!onConsole && ch > 80) {
+            log("Canais 1 a 80 testados sem o toque em MUDOU. Salve o relatório.");
+            closeGatt();
+            return;
+        }
+        log("   canal " + ch);
+        v2Color(g, 0, 255, 0);
+        ui.postDelayed(() -> {
+            if (run != panelRun || g != gatt) return;
+            if (!onConsole) ch++;
+            v2Tick(run, g);
+        }, onConsole ? 3000 : 700);
+    }
+
+    private void v2Found() {
+        panelRun++; // para a varredura sem soltar a ligação
+        log("PAINEL MUDOU perto do canal " + ch + " (quedas: " + drops + ")");
+        content.removeAllViews();
+        TextView t = v2Text("Canal " + ch + ". Teste as cores; se não mudar, volte um canal.");
+        content.addView(t);
+        String[] names = {"Vermelho", "Verde", "Azul"};
+        int[][] rgb = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}};
+        for (int i = 0; i < 3; i++) {
+            final int k = i;
+            content.addView(button(names[i], () -> {
+                if (gatt == null) return;
+                log("cor " + names[k] + " no canal " + ch);
+                v2Color(gatt, rgb[k][0], rgb[k][1], rgb[k][2]);
+            }));
+        }
+        content.addView(button("Canal anterior", () -> {
+            if (ch > 1) ch--;
+            t.setText("Canal " + ch);
+        }));
     }
 
     private BluetoothGatt openPanel(boolean auto, BluetoothGattCallback cb) {
