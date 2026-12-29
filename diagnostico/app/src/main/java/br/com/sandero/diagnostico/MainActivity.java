@@ -694,13 +694,13 @@ public class MainActivity extends Activity {
     /** Passo 2: tenta o painel, alternando as três formas. */
     private void panelTry(int run) {
         closeGatt();
-        if (panelTry >= 15) {
-            log("Fim: 15 tentativas no painel. Salve o relatório.");
+        if (panelTry >= 20) {
+            log("Fim: 20 tentativas no painel. Salve o relatório.");
             return;
         }
         int way = panelTry % 3;
         panelTry++;
-        log("Painel, tentativa " + panelTry + " de 15: " + PANEL_WAYS[way]);
+        log("Painel, tentativa " + panelTry + " de 20: " + PANEL_WAYS[way]);
         if (panelTry % 4 == 0) {
             bt.disable();
             later(run, () -> bt.enable(), 2500);
@@ -725,12 +725,13 @@ public class MainActivity extends Activity {
                     if (g != gatt) return;
                     boolean on = state == BluetoothProfile.STATE_CONNECTED;
                     log("   " + (on ? "conectado" : "desconectado") + ", status " + status);
-                    if (!on) next.run();
-                    else {
-                        // não mexe na ligação logo de cara: espera assentar
-                        later(run, () -> {
-                            if (g == gatt && !done[0]) log("   lendo canais: " + g.discoverServices());
-                        }, way == 1 ? 8000 : 3000);
+                    if (!on) {
+                        if (upAt > 0) log("   a ligação durou " + (android.os.SystemClock.elapsedRealtime() - upAt) + " ms");
+                        upAt = 0;
+                        next.run();
+                    } else {
+                        upAt = android.os.SystemClock.elapsedRealtime();
+                        burst(g);
                     }
                 }, 0);
             }
@@ -764,6 +765,53 @@ public class MainActivity extends Activity {
         later(run, () -> {
             if (gatt == mine) next.run();
         }, 45000);
+    }
+
+    private long upAt;
+
+    /** Sem ler os canais: manda os comandos nos primeiros instantes da ligação, todos em verde. */
+    private void burst(BluetoothGatt g) {
+        // primeiras 10 tentativas no canal do console; depois os vizinhos
+        int[] others = {2, 5, 6, 9, 11, 13, 14, 16, 18, 21};
+        final int channel = panelTry <= 10 ? Math.max(handle, 3) : others[(panelTry - 11) % others.length];
+        try {
+            BluetoothGattService sv = new BluetoothGattService(
+                    UUID.fromString("0000ffe0-0000-1000-8000-00805f9b34fb"), BluetoothGattService.SERVICE_TYPE_PRIMARY);
+            final BluetoothGattCharacteristic c = new BluetoothGattCharacteristic(
+                    UUID.fromString("0000ffe1-0000-1000-8000-00805f9b34fb"), 22, BluetoothGattCharacteristic.PERMISSION_WRITE);
+            sv.addCharacteristic(c);
+            setField(sv, "mDevice", g.getDevice());
+            blind = c;
+            java.util.Calendar now = java.util.Calendar.getInstance();
+            int day = now.get(java.util.Calendar.DAY_OF_WEEK);
+            int week = day == java.util.Calendar.SUNDAY ? 7 : day - 1;
+            byte[] auth = bytes(0x2a, 0x02, 0xa1, 0x23, 0x45, 0x67, (week << 5) | now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE), 0xaf);
+            byte[] color = bytes(0x7b, 0x01, 0x0e, 0xfd, 0, 255, 0, 0x01, 0xbf);
+            final byte[][] frames = {auth, color,
+                    bytes(0x7b, 0xff, 0x04, 0x01, 0xff, 0xff, 0xff, 0xff, 0xbf),
+                    bytes(0x7b, 0xff, 0x01, 0x20, 0x64, 0x00, 0xff, 0xff, 0xbf),
+                    color, color};
+            final int[] sent = {0};
+            log("   enviando no canal " + channel);
+            for (int i = 0; i < frames.length; i++) {
+                final int n = i;
+                ui.postDelayed(() -> {
+                    if (g != gatt) return;
+                    try {
+                        setField(c, "mInstance", channel);
+                        setField(g, "mDeviceBusy", Boolean.FALSE);
+                        c.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
+                        c.setValue(frames[n]);
+                        if (g.writeCharacteristic(c)) sent[0]++;
+                    } catch (Exception e) {
+                        log("   erro: " + e);
+                    }
+                    if (n == frames.length - 1) log("   " + sent[0] + " de " + frames.length + " comandos aceitos");
+                }, i * 40);
+            }
+        } catch (Exception e) {
+            log("   gravação direta indisponível: " + e);
+        }
     }
 
     private BluetoothGatt openPanel(boolean auto, BluetoothGattCallback cb) {
