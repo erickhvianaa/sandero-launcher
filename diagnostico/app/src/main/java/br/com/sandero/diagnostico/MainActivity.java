@@ -815,7 +815,6 @@ public class MainActivity extends Activity {
     }
 
     // ---- 2.2: grava sem ler os canais; primeiro prova no console, depois varre o painel numa ligação só ----
-    private static final String CONSOLE = "C0:00:00:00:00:F1";
     private int ch, drops, run2;
     private boolean onConsole;
     private BluetoothGattCharacteristic raw;
