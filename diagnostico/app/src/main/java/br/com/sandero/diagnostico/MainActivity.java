@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
         menu.addView(button("Wi-Fi", this::wifiScreen));
         menu.addView(button("Bluetooth / LED / OBD", this::btScreen));
         menu.addView(button("Descobrir LED do painel", this::v2Start));
+        menu.addView(button("Setas, alerta e portas", this::carBody));
         menu.addView(button("Salvar relatório", this::save));
         root.addView(scroll(menu), new LinearLayout.LayoutParams(0, -1, 1f));
         content = column();
@@ -75,6 +76,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         unregisterReceiver(receiver);
+        if (body != null) body.stop();
         stopScan();
         closeGatt();
         super.onDestroy();
@@ -94,6 +96,11 @@ public class MainActivity extends Activity {
         return s;
     }
 
+    private void leaveBody(String text) {
+        if (body != null && (text.equals("Aparelho") || text.equals("Ajustes ocultos") || text.equals("Wi-Fi")
+                || text.equals("Bluetooth / LED / OBD") || text.equals("Descobrir LED do painel"))) body.stop();
+    }
+
     private Button button(String text, Runnable action) {
         Button b = new Button(this);
         b.setText(text);
@@ -102,6 +109,7 @@ public class MainActivity extends Activity {
         b.setMinHeight(64);
         b.setOnClickListener(v -> {
             try {
+                leaveBody(text);
                 action.run();
             } catch (Throwable e) {
                 log("Erro: " + e);
@@ -119,6 +127,21 @@ public class MainActivity extends Activity {
                 sc.post(() -> sc.scrollTo(0, logView.getBottom()));
             }
         });
+    }
+
+    // ---------- carroceria ----------
+
+    private Carroceria body;
+
+    private void carBody() {
+        onWifi = false;
+        panelRun++;
+        stopScan();
+        if (nextTry != null) ui.removeCallbacks(nextTry);
+        closeGatt();
+        btList = null;
+        if (body == null) body = new Carroceria(this, content, this::log);
+        body.start();
     }
 
     // ---------- aparelho ----------
