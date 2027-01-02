@@ -16,16 +16,15 @@ jobs:
       - run: unzip -q ./*.zip
       - name: Baixar o modelo de voz em português
         run: |
-          mkdir -p SanderoLauncher/app/src/main/assets
-          curl -fsSL --retry 3 -o SanderoLauncher/app/src/main/assets/vosk-pt.zip https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip
-          sha256sum SanderoLauncher/app/src/main/assets/vosk-pt.zip
-          unzip -tq SanderoLauncher/app/src/main/assets/vosk-pt.zip
+          curl -fsSL --retry 3 -o /tmp/vosk-pt.zip https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip
+          sha256sum /tmp/vosk-pt.zip
+          unzip -tq /tmp/vosk-pt.zip
       - name: Testar a frase de ativação com voz sintética
         continue-on-error: true
         run: |
           sudo apt-get install -y -q espeak-ng sox >/dev/null 2>&1 || (sudo apt-get update -q >/dev/null && sudo apt-get install -y -q espeak-ng sox >/dev/null)
           pip install -q vosk==0.3.45
-          unzip -q SanderoLauncher/app/src/main/assets/vosk-pt.zip -d /tmp/m
+          unzip -q /tmp/vosk-pt.zip -d /tmp/m
           cat > /tmp/probe.py <<'PY'
           import json, subprocess, wave, glob
           from vosk import Model, KaldiRecognizer
