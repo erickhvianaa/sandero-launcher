@@ -14,6 +14,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: unzip -q ./*.zip
+      - name: Baixar o modelo de voz em português
+        run: |
+          mkdir -p SanderoLauncher/app/src/main/assets
+          curl -fsSL --retry 3 -o SanderoLauncher/app/src/main/assets/vosk-pt.zip https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip
+          sha256sum SanderoLauncher/app/src/main/assets/vosk-pt.zip
+          unzip -tq SanderoLauncher/app/src/main/assets/vosk-pt.zip
+      - name: Testar a frase de ativação com voz sintética
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y -q espeak-ng sox >/dev/null 2>&1 || (sudo apt-get update -q >/dev/null && sudo apt-get install -y -q espeak-ng sox >/dev/null)
+          pip install -q vosk==0.3.45
+          unzip -q SanderoLauncher/app/src/main/assets/vosk-pt.zip -d /tmp/m
+          cat > /tmp/probe.py <<'PY'
+          import json, subprocess, wave, glob
+          from vosk import Model, KaldiRecognizer
+          m = Model(glob.glob('/tmp/m/*')[0])
+          g = json.dumps(["olá renault", "olá renô", "olá reno", "olá renan", "[unk]"], ensure_ascii=False)
+          for text in ["olá renô", "olá renault", "hoje o dia está bonito", "olha o retorno ali"]:
+              for speed in (130, 165):
+                  subprocess.run(['espeak-ng', '-v', 'pt-br', '-s', str(speed), '-w', '/tmp/a.wav', text], check=True)
+                  subprocess.run(['sox', '/tmp/a.wav', '-r', '16000', '-c', '1', '-b', '16', '/tmp/b.wav', 'pad', '0.5', '1'], check=True)
+                  for name, rec in (('frase', KaldiRecognizer(m, 16000, g)), ('livre', KaldiRecognizer(m, 16000))):
+                      w = wave.open('/tmp/b.wav')
+                      rec.AcceptWaveform(w.readframes(w.getnframes()))
+                      print('PROBE', repr(text), speed, name, json.loads(rec.FinalResult()).get('text'), flush=True)
+          PY
+          python3 /tmp/probe.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -24,11 +51,14 @@ jobs:
       - name: Compilar APK
         working-directory: SanderoLauncher
         run: gradle assembleDebug --no-daemon -Dorg.gradle.jvmargs=-Xmx2g
-      - name: Guardar APK no ramo
+      - name: Guardar só o último APK em um ramo separado
         run: |
-          cp SanderoLauncher/app/build/outputs/apk/debug/app-debug.apk SanderoLauncher.apk
+          mkdir /tmp/out
+          cp SanderoLauncher/app/build/outputs/apk/debug/app-debug.apk /tmp/out/SanderoLauncher.apk
+          cd /tmp/out
+          git init -q
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add -f SanderoLauncher.apk
-          git commit -m "APK da launcher ${{ github.run_number }}"
-          git push
+          git add SanderoLauncher.apk
+          git commit -q -m "APK ${{ github.run_number }} de ${{ github.sha }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:apk-launcher
